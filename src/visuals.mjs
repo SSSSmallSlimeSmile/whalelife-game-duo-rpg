@@ -433,7 +433,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     }
   } else if (shot === 'group') {
     const moodLine = moodText(mood, custom);
-    // 谁入画由前端一位一位挑，双人不再写死是小幽和勘。
+    // 谁入画由前端一位一位挑，多人档不写死具体的人。
     const cardOf = name => playerCard(cards, name, seats) ?? cards.npcs[name] ?? null;
     const asked = (Array.isArray(cast) && cast.length ? cast : String(who ?? '').split('+'))
       .map(name => String(name ?? '').trim()).filter(Boolean);
