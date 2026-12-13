@@ -1,0 +1,68 @@
+/*
+ * 打包 duo-rpg 的 .wlpkg.gz。
+ *
+ * 格式与宿主 tools/build-community-package.mjs 一致：
+ *   gzip( headerJSON + "\n" + 按 header.files 顺序拼接的文件内容 )
+ *   header = { format: 1, files: [{ path, size, sha256 }] }
+ *
+ * 文件清单 = git ls-files。好处是天然不含运行数据（data/matches、data/saves）、
+ * 生成物（art/、portraits/、scenes/*.png）、临时与备份（*.bak-*、tmp/、backups/）。
+ * 所以打包前工作树必须干净，否则打出来的包会缺刚改的东西。
+ *
+ * 用法：node scripts/package.mjs [输出目录]
+ */
+import { createHash } from 'node:crypto';
+import { createWriteStream, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = resolve(process.argv[2] ?? join(root, 'dist'));
+
+const yaml = readFileSync(join(root, 'plugin.yaml'), 'utf8');
+const id = /^id:\s*(.+)$/m.exec(yaml)?.[1]?.trim();
+const version = /^version:\s*(.+)$/m.exec(yaml)?.[1]?.trim();
+if (!id || !version) throw Error('plugin.yaml 缺 id 或 version');
+
+const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim();
+if (dirty) throw Error('工作树不干净，先提交或还原再打包：\n' + dirty);
+
+const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+  .split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+  .filter(rel => {
+    const parts = rel.split('/');
+    if (parts.includes('scripts')) return false;   // 打包脚本自己不进包
+    if (parts.some(p => p.startsWith('.'))) return false;
+    if (rel.includes('.bak-')) return false;
+    return true;
+  })
+  .sort();
+
+const digest = buf => createHash('sha256').update(buf).digest('hex');
+const files = list.map(rel => {
+  const buf = readFileSync(join(root, rel));
+  return { path: rel, size: buf.length, sha256: digest(buf), buf };
+});
+
+const header = { format: 1, files: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })) };
+const headerBuf = Buffer.from(JSON.stringify(header), 'utf8');
+
+mkdirSync(outDir, { recursive: true });
+const name = `${id}-${version}.wlpkg.gz`;
+const dest = join(outDir, name);
+
+await pipeline(
+  Readable.from([headerBuf, Buffer.from('\n'), ...files.map(f => f.buf)]),
+  createGzip({ level: 9 }),
+  createWriteStream(dest),
+);
+
+const pkg = readFileSync(dest);
+console.log(JSON.stringify({
+  ok: true, file: dest, bytes: pkg.length, files: files.length,
+  version, sha256: digest(pkg),
+}, null, 2));
