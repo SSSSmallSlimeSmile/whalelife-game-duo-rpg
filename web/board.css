@@ -504,7 +504,7 @@
   color: var(--muted, #566964);
 }
 
-/* 轮到勘时的一行占位：一个跳动的点，一个秒数。 */
+/* 轮到鲸席时的一行占位：一个跳动的点，一个秒数。 */
 .wd-thinking {
   display: flex;
   align-items: center;

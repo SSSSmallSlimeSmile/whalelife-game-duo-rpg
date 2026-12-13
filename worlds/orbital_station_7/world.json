@@ -7,7 +7,7 @@
   "attireEra": "near-future low-orbit space station, brushed alloy panels, utility jumpsuits, cold fluorescent and amber warning lights",
   "seeds": {
     "human": {
-      "name": "小幽",
+      "name": "玩家一",
       "hp": 22,
       "stats": {
         "力": 12,
@@ -24,7 +24,7 @@
       "gold": 15
     },
     "whale": {
-      "name": "勘",
+      "name": "玩家二",
       "hp": 18,
       "stats": {
         "力": 8,

@@ -50,10 +50,10 @@ export const DEFAULT_VISUALS = {
 
 // 视觉卡按角色槽存，不按名字存：玩家改了名字，卡和肖像都还在。
 export const ROLE_KEYS = ['human', 'whale'];
-// 旧版文件用玩家名当键，读取时按这个顺序落到角色槽上。
-const LEGACY_KEYS = ['小幽', '勘'];
+// 旧版文件可能用玩家名当键；这里留一对通用名，既作兜底显示名，也按此顺序落到角色槽上。
+const LEGACY_KEYS = ['玩家一', '玩家二'];
 
-/** 名字 → 角色槽。seats 是这一局两人的名字，形如 { human: '小幽', whale: '勘' }。 */
+/** 名字 → 角色槽。seats 是这一局两人的名字，形如 { human: '玩家一', whale: '玩家二' }。 */
 export function roleOf(name, seats = {}) {
   const n = String(name ?? '').trim();
   if (!n) return '';
