@@ -30,7 +30,9 @@ export function geminiProviders() {
 
 async function reference(dir, players, kind, who, signal) {
   const cast = String(who ?? '').split('+').map(part => part.trim()).filter(Boolean);
-  const names = (kind === 'group' || kind === 'duo') ? (cast.length ? cast : ['小幽', '勘']) : kind === 'portrait' ? [who] : [];
+  const names = (kind === 'group' || kind === 'duo')
+    ? (cast.length ? cast : Object.keys(players).filter(n => players[n]?.portrait))
+    : kind === 'portrait' ? [who] : [];
   let slot = 0;
   for (const name of names) {
     const file = players[name]?.portrait;
@@ -41,7 +43,8 @@ async function reference(dir, players, kind, who, signal) {
     if (!data?.length) continue;
     const ext = file.split('.').pop();
     const mime = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
-    const slug = name === '小幽' ? 'xiaoyou' : name === '勘' ? 'kan' : 'npc' + (slot + 1);
+    // 文件名只求无害：ASCII 名字照用，中文名落到 p1/p2，不把玩家名写进磁盘。
+    const slug = /^[a-z0-9_-]{1,24}$/i.test(name) ? name.toLowerCase() : 'p' + (slot + 1);
     const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
     return { name, data, mime, side: slot === 0 ? 'left' : 'right', filename: 'wd-' + slug + '-' + hash + '.' + ext };
   }
@@ -229,8 +232,8 @@ export async function drawImage(options, request = fetch) {
     if (art.steps) inputs.steps = art.steps;
     if (art.cfg) inputs.cfg = art.cfg;
     wf[inputs.positive[0]].inputs.text = prompt;
-    // 多人、场景、以及小幽本人：画面里该出现男性，工作流自带的那条 1boy/male 负向要摘掉，否则人被压没。
-    if ((kind === 'group' || kind === 'duo') || kind === 'scene' || who === '小幽') {
+    // 只要有人的镜头，工作流自带的那条 1boy/male 负向就得摘掉，否则画面上的人被压没。
+    if (kind !== 'closeup') {
       const negative = wf[inputs.negative[0]].inputs;
       negative.text = negative.text.replace(/\b(?:1boy|male)\b,?\s*/g, '');
     }

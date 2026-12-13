@@ -7,6 +7,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom, playerSeeds, opening, scenarioOf } from './world.mjs';
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, loadWorld } from './worlds.mjs';
@@ -60,7 +62,8 @@ export function readGameSettings(preserveStart = false, raw = readGameConfig(), 
     clock: { day: 1, phase, weather },
   };
 }
-const TURN_LOG = 'K:\\WhaleLife\\whalelife\\rpg\\table\\duo-rpg-log.md';
+const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TURN_LOG = join(PLUGIN_ROOT, 'data', 'turn-log.md');
 
 // games 跨进程传递的是快照。出图请求只带 artKey，按同一个键保留本局的画面资料。
 const artLedgers = new Map();
@@ -102,7 +105,10 @@ function roomsOf(state) {
 }
 
 function npcsOf(state) {
-  if (!state.npcs || typeof state.npcs !== 'object') state.npcs = structuredClone(BASE_NPCS);
+  if (!state.npcs || typeof state.npcs !== 'object') {
+    try { state.npcs = loadWorld(state.worldId || defaultWorldId()).npcs; }
+    catch { state.npcs = state.worldId === worldId ? structuredClone(BASE_NPCS) : {}; }
+  }
   return state.npcs;
 }
 
@@ -163,7 +169,10 @@ function snapshotWorldArt({ attireEra, npcs, rooms }) {
 
 // 旧档只在传入的内存快照上补缺项，已有的空名册也有效。
 export function worldOf(state = {}) {
-  state.worldId ??= worldId;
+  if (!state.worldId) {
+    state.worldId = defaultWorldId();
+    if (state.players) console.warn('旧档缺少 worldId，回落到默认世界 ' + state.worldId);
+  }
   state.worldArt ??= snapshotWorldArt(defaultWorld.worldArt);
   return { worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state) };
 }
@@ -880,7 +889,7 @@ async function begin(lobby, key) {
   const pack = loadWorld(selected);
   const picked = getScenario(card.id, pack);
   const game = tableOptions(lobby.settings, draft, picked, TONE_LINES, CLOCK_PHASES, pack);
-  const state = startTable(lobby, game, picked, pack);
+  const state = startTable(lobby, game, picked, pack, draft);
   const autoOpening = !picked.opening && (picked.synthesized === true || !Object.hasOwn(pack.scenarios, card.id));
   if (autoOpening) {
     const tail = buildTail({ ...state, acts: [] });
@@ -936,12 +945,13 @@ async function resumeTable(lobby, draft, key) {
   return { state, events: ['从存档位继续：《' + title + '》第 ' + (Number(state.round) || 1) + ' 轮'] };
 }
 
-function startTable(lobby, game, picked, pack) {
+function startTable(lobby, game, picked, pack, draft) {
   const { seeds: playerSeeds, startingRoom } = pack;
   const { seating, seed } = lobby;
   const inviteWhale = seating?.inviteWhale !== false;
   // 名字以门厅定下的为准，包里那套只是默认值。
-  const nameOf = role => cleanPlayerName(lobby.players?.find(p => p.role === role)?.name)
+  const nameOf = role => cleanPlayerName(Array.from(String(draft[role + 'Name'] ?? '').trim()).slice(0, 12).join(''))
+    || cleanPlayerName(lobby.players?.find(p => p.role === role)?.name)
     || (role === 'whale' ? seating?.personaName?.trim() : '') || playerSeeds[role].name;
   const players = [seedPlayer(playerSeeds.human, 'human', nameOf('human'), game.startRoom)];
   if (inviteWhale) players.push(seedPlayer(playerSeeds.whale, 'whale', nameOf('whale'), game.startRoom));
@@ -1488,7 +1498,7 @@ async function writeTurnLog(state, acts, narrative, log, usage = null) {
     '',
   ].join('\n');
   try {
-    await mkdir('K:\\WhaleLife\\whalelife\\rpg\\table', { recursive: true });
+    await mkdir(dirname(TURN_LOG), { recursive: true });
     await appendFile(TURN_LOG, block, 'utf8');
   } catch {
     // 留档失败不影响这一局，平台的存档才是权威。
@@ -1723,6 +1733,7 @@ export async function act(previous, actionId) {
 
 export function view(state) {
   checkRules(state);
+  if (!state.worldId) worldOf(state);
   if (state.phase === 'lobby') return lobbyView(state);
   const sc = scenarioFor(state);
   const player = state.players[state.current];

@@ -10,7 +10,7 @@ export const {
   startRoomLabels, scenarios,
 } = defaultWorld;
 
-export const scenario = scenarios.wolf_attacks;
+export const scenario = scenarios.wolf_attacks ?? Object.values(scenarios)[0];
 export const opening = scenario.opening;
 export const unlimitedScenario = scenarios.unlimited;
 

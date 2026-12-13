@@ -8,7 +8,8 @@ const worldKey = /^[a-z][a-z0-9_]{2,23}$/;
 const directions = new Set(['north', 'south', 'east', 'west', 'up', 'down']);
 
 export function defaultWorldId() {
-  return 'village';
+  const worlds = listWorlds();
+  return worlds.some(w => w.id === 'village') ? 'village' : worlds[0]?.id ?? 'village';
 }
 
 export function worldDirectory(id) {
@@ -20,8 +21,8 @@ function readJson(dir, file) {
   return JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
 }
 
-function manifest(id) {
-  const meta = readJson(worldDirectory(id), 'world.json');
+function manifest(id, dir = worldDirectory(id)) {
+  const meta = readJson(dir, 'world.json');
   if (meta?.schema !== 1 || meta.id !== id) throw Error('世界包版本或编号不匹配：' + id);
   if (typeof meta.title !== 'string' || !meta.title.trim()) throw Error('世界包缺少标题：' + id);
   return meta;
@@ -58,9 +59,8 @@ function record(value, field) {
   return value;
 }
 
-export function loadWorld(id) {
-  const dir = worldDirectory(id);
-  const meta = manifest(id);
+export function loadWorld(id, dir = worldDirectory(id)) {
+  const meta = manifest(id, dir);
   const { startingRoom, attireEra, seeds } = meta;
   const map = record(readJson(dir, 'map.json').rooms, 'rooms');
   const cast = record(readJson(dir, 'npcs.json'), 'npcs');

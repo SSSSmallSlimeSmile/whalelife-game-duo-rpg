@@ -194,7 +194,7 @@ export async function callDraw({ scene = '', acts = [], clock = null, room = '' 
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + p.key,
-        'User-Agent': 'WhaleLifeWillowdale/0.1',
+        'User-Agent': 'duo-rpg/0.2',
       },
       body,
       signal: ctl.signal,
@@ -493,7 +493,7 @@ export async function callGm(userText, opts = {}) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + p.key,
-        'User-Agent': 'WhaleLifeWillowdale/0.1',
+        'User-Agent': 'duo-rpg/0.2',
       },
       body,
       signal: ctl.signal,

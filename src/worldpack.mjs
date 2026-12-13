@@ -16,7 +16,7 @@ const dataRoot = new URL('../data/', import.meta.url);
 
 // 世界包本体 = 这个世界的 json 与底图。
 // 不含 custom/（玩家自己贴进来的案子不属于这个世界）、不含存档、不含画过的图。
-const SKIP_DIRS = new Set(['custom', 'tmp', 'backups', 'node_modules']);
+const SKIP_DIRS = new Set(['custom', 'matches', 'art', 'tmp', 'backups', 'node_modules']);
 const KEEP_FILE = /\.(json|md|png|jpg|jpeg|webp)$/i;
 
 async function walk(dirUrl, prefix = '', out = []) {
@@ -29,7 +29,7 @@ async function walk(dirUrl, prefix = '', out = []) {
   for (const entry of entries) {
     const name = prefix ? prefix + '/' + entry.name : entry.name;
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      if (SKIP_DIRS.has(entry.name.toLowerCase())) continue;
       await walk(new URL(entry.name + '/', dirUrl), name, out);
       continue;
     }
@@ -146,7 +146,7 @@ export async function importWorld(buffer, { mode = 'fail', as = '' } = {}) {
     exists = true;
   } catch {}
 
-  if (exists && mode === 'fail') {
+  if (exists && mode !== 'overwrite') {
     const error = new Error('已经有一个叫「' + id + '」的世界了');
     error.code = 'E_EXISTS';
     error.worldId = id;
@@ -155,12 +155,11 @@ export async function importWorld(buffer, { mode = 'fail', as = '' } = {}) {
 
   // 覆盖前先备份到 backups/worlds/，出问题能整目录拿回来。
   let backup = '';
-  if (exists) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  async function backupOriginal() {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const backupDir = new URL('worlds/', new URL('backups/', dataRoot));
     await mkdir(backupDir, { recursive: true });
     const target = new URL(id + '-' + stamp + '/', backupDir);
-    await rm(target, { recursive: true, force: true });
     await rename(dir, target);
     backup = 'data/backups/worlds/' + id + '-' + stamp;
   }
@@ -183,23 +182,22 @@ export async function importWorld(buffer, { mode = 'fail', as = '' } = {}) {
       manifest.id = id;
       await writeFile(manifestUrl, JSON.stringify(manifest, null, 2) + '\n');
     }
-    await mkdir(root, { recursive: true });
-    await rm(dir, { recursive: true, force: true });
+    let world;
+    try { world = loadWorld(id, stash); }
+    catch (error) { throw Error('这个世界的 json 过不了开局校验：' + error.message); }
+    if (exists) await backupOriginal();
     await rename(stash, dir);
+    return receipt(world);
   } catch (error) {
     await rm(stash, { recursive: true, force: true }).catch(() => {});
     if (backup) {
       // 回滚：把备份挪回原位，别把人家的世界弄丢了。
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
-      const backupDir = new URL('worlds/', new URL('backups/', dataRoot));
-      await rename(new URL(id + '-' + backup.slice(backup.lastIndexOf('/') + 1) + '/', backupDir), dir).catch(() => {});
+      await rename(new URL(backup.slice(5) + '/', dataRoot), dir);
     }
     throw error;
   }
 
-  // 落地之后再验一遍：能开局才算导入成功。
-  try {
-    const world = loadWorld(id);
+  function receipt(world) {
     return {
       id,
       title: world.title,
@@ -210,9 +208,6 @@ export async function importWorld(buffer, { mode = 'fail', as = '' } = {}) {
       bytes: safety.totalSize,
       backup,
     };
-  } catch (error) {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-    throw Error('这个世界的 json 过不了开局校验：' + error.message);
   }
 }
 

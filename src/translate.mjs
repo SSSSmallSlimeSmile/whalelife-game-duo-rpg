@@ -36,7 +36,7 @@ export async function toEnglishPhrase(text) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + p.key,
-        'User-Agent': 'WhaleLifeWillowdale/0.1',
+        'User-Agent': 'duo-rpg/0.2',
       },
       body: JSON.stringify({
         model: p.model,

@@ -2122,6 +2122,7 @@ function artBox(scene, view, match) {
   let listVersion = 0;
   let lastDone = '';
   let recent = null;
+  let artUnavailable = false;
   let artOpen = false;   // 画廊平时收着，点了才铺开
 
   const bar = el('div', 'wd-art-bar');
@@ -2179,6 +2180,7 @@ function artBox(scene, view, match) {
       const state = await postGame('art/ready', {});
       if (state?.ready === false) {
         const why = state.why || '这台机器没配好出图';
+        artUnavailable = true;
         submit.disabled = true;
         submit.title = why;
         redraw.disabled = true;
@@ -2272,9 +2274,9 @@ function artBox(scene, view, match) {
     noOutfit.style.display = open && !worldShot && mood.value === MOOD_CUSTOM ? '' : 'none';
     const painting = busyNow(open);
     redraw.style.display = roomScene ? '' : 'none';
-    redraw.disabled = painting;
+    redraw.disabled = artUnavailable || painting;
     redraw.textContent = S.scene.artPrompt ? '重画本轮场景' : '重画共用底图';
-    submit.disabled = painting || !ready;
+    submit.disabled = artUnavailable || painting || !ready;
     submit.textContent = painting ? '画着…' : roomScene || open === 'portrait' ? '取图' : hasPhoto(open) ? '换一张' : '画一张';
   }
 
@@ -2713,6 +2715,9 @@ function lobbyAction(match, action) {
 async function resumeSnapshot(snap, status) {
   const say = text => { if (status?.isConnected) status.textContent = text; };
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  if (snap.worldId && !(await postGame('worlds/list', {})).worlds.some(w => w.id === snap.worldId)) {
+    throw Error('这个存档位的世界包已删除，装回原世界包才能继续。');
+  }
   say('先看这一桌的现状…');
   let active = (await tableCommand().catch(() => null))?.active ?? null;
   if (active && !active.finished) {
@@ -2746,15 +2751,15 @@ async function resumeSnapshot(snap, status) {
         skipped = true;
         const cur = (await tableCommand().catch(() => null))?.active;
         if (cur?.id) await tableCommand({ op: 'skipReflection', id: cur.id }).catch(() => {});
-        say('局后感想等太久，跳过它，这就读档…');
+        say('已请求跳过局后感想，等平台放行…');
       } else {
-        say(skipped ? '正在读档…' : '等上一局的局后记录写完（最多 90 秒）…');
+        say('等上一局的局后记录写完（最多 90 秒）…');
       }
     }
     if (desk) break;
     await wait(1500);
   }
-  if (!desk) throw Error('等了 90 秒还没开成新桌，稍后再从存档里点一次。');
+  if (!desk) throw Error('上一局的局后记录等了 90 秒还没放行，稍后再从存档里点一次。');
   const world = snap.worldId || undefined;
   const scenario = String(snap.scenario || '');
   if (!scenario) throw Error('这份存档位没记剧本，读不了。');
@@ -2884,6 +2889,7 @@ async function openWorldPacks() {
         status.textContent = '正在删「' + wname + '」…';
         try {
           const info = await postGame('worlds/delete', { id: world.id });
+          await lobbyRefresh?.(info.rest[0], info.id);
           const extra = info.switchedTo ? '，门厅默认世界改成「' + info.switchedTo + '」' : '';
           status.textContent = '删掉了「' + wname + '」' + extra + '。老局和存档位不受影响。';
           await paint();
@@ -3471,7 +3477,8 @@ function renderLobby(root, match, allowAbandon = false) {
     start.disabled = !id || starting;
     status.textContent = starting ? '正在开场…' : id ? '' : '选一个剧本，再调整这一桌的开场。';
   }
-  async function refresh(world = selectedWorld) {
+  async function refresh(world = selectedWorld, deleted) {
+    if (deleted && deleted !== selectedWorld) world = selectedWorld;
     if (!root.isConnected || loading) return;
     const switching = Boolean(current && world && world !== selectedWorld);
     worldSelect.disabled = true;
@@ -3565,8 +3572,8 @@ function renderLobby(root, match, allowAbandon = false) {
       humanName:c.humanName.value.trim(), whaleName:c.whaleName.value.trim(),
       clock:{phase:c.phase.value, weather:c.weather.value.trim()} };
     // 名字最多 12 个字，跟引擎那边同一条线。
-    for (const [key,label] of [['humanName','你的名字'],['whaleName','同伴的名字']]) {
-      if (Array.from(draft[key]).length > 12) { status.textContent = label + '最多 12 个字'; c[key].focus(); return; }
+    for (const key of ['humanName','whaleName']) {
+      draft[key] = Array.from(draft[key]).slice(0, 12).join('');
     }
     if (!/^\p{Script=Han}{1,6}$/u.test(draft.clock.weather)) {
       status.textContent = '天气请填 1 到 6 个汉字'; c.weather.focus(); return;
@@ -3704,9 +3711,9 @@ function briefCard(scene, view) {
   const where = (view.players ?? []).map(p => p.name + ' @ ' + (p.roomName ?? p.room)).join('　·　');
   if (where) head.append(el('span', 'wd-brief-where', where));
   box.append(head);
-  if (sc.hook) box.append(el('p', 'wd-brief-hook', sc.hook));
+  if (!sc.unlimited && sc.hook) box.append(el('p', 'wd-brief-hook', sc.hook));
   if (sc.unlimited) {
-    box.append(el('p', 'wd-brief-free', '漫游：没有案子要破，也没有输赢。想去哪就去哪，想聊什么就聊什么；真要收，随时说。'));
+    box.append(el('p', 'wd-brief-free', '漫游没有案子和输赢，想去哪就去哪，随时可以收局。'));
     return box;
   }
   const qs = scene.quests ?? [];
@@ -3738,6 +3745,9 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
   const scene = view.board ?? {};
   stopThinking();
   if (!preview && board.id === 'board') {
+    const [css, ...extra] = document.querySelectorAll('link[href*="/' + GAME_ID + '/board.css"]');
+    for (const duplicate of extra) duplicate.remove();
+    if (css && !css.href.includes('?v=')) css.href = BASE + 'board.css?v=' + Date.now();
     document.querySelector('#games > .wd-lobby')?.remove();
     if (view.phase === 'lobby' && !match.finished && lobbyUpdates.get(board.firstElementChild)?.(match)) return;
   }

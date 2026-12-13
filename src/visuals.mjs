@@ -100,8 +100,9 @@ export function normalizeVisuals(raw) {
   if (validAttireText(raw?.attireEra)) result.attireEra = raw.attireEra.trim();
   // 新文件用角色槽当键；旧文件用玩家名，按顺序落到 human / whale。
   const rawCards = raw?.players && typeof raw.players === 'object' ? raw.players : {};
+  const oldCards = Object.entries(rawCards).filter(([key]) => !ROLE_KEYS.includes(key) && !LEGACY_KEYS.includes(key));
   for (const role of ROLE_KEYS) {
-    const value = rawCards[role] ?? rawCards[LEGACY_KEYS[ROLE_KEYS.indexOf(role)]];
+    const value = rawCards[role] ?? rawCards[LEGACY_KEYS[ROLE_KEYS.indexOf(role)]] ?? oldCards.shift()?.[1];
     const card = result.players[role];
     if (!value || typeof value !== 'object') continue;
     if (validLook(value.look)) card.look = value.look.trim();
@@ -369,7 +370,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
   const frameText = (FRAMES[frame] ?? FRAMES.upper).text;
   // 世界包为这间屋带来了自己的英文画面就优先用；柳谷那八间仍走写死的表，别把太空站画成酒馆。
   const where = place || locations.get(room) || locations.get('tavern');
-  const background = 'rustic wooden houses in background';
+  const background = cards.attireEra === DEFAULT_VISUALS.attireEra ? 'rustic wooden houses in background' : where;
   const scrub = s => String(s ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
   // anireal 吃整句散文：人物 / 动作 / 环境三段，段间句号。
   // 多人同框时 look 太长会把模型带成三个人：每人只留最前面几项外貌，够定人就行。
@@ -382,8 +383,9 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
   if (shot === 'portrait') framing = 'character portrait, ' + frameText + ', detailed costume, shallow depth of field';
   let subject = '';
   let expression = '';
-  let attire = clothingFallback[cards.attireMode] ?? clothingFallback.period;
-  let anchor = 'medieval village setting';
+  const otherEra = cards.attireEra !== DEFAULT_VISUALS.attireEra;
+  let attire = otherEra && cards.attireMode !== 'modern' ? '' : clothingFallback[cards.attireMode] ?? clothingFallback.period;
+  let anchor = otherEra ? cards.attireEra : 'medieval village setting';
 
   if (shot === 'portrait') {
     if (!isPortraitSubject(who, seats)) throw Error('人像得选一个人');
@@ -427,7 +429,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       else if (cards.attireEra && !String(outfit.text).includes(cards.attireEra)) attire += ', ' + cards.attireEra;
       if (noOutfit) attire = '';
     } else {
-      attire = 'medieval rustic clothing, ' + cards.attireEra;
+      attire = otherEra ? '' : 'medieval rustic clothing, ' + cards.attireEra;
     }
   } else if (shot === 'group') {
     const moodLine = moodText(mood, custom);
@@ -512,6 +514,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       subject = 'object only, still life, ' + (objects.join(',').trim() || 'a small detail of the setting');
     }
   }
+  if (otherEra && (attire.includes(anchor) || subject.includes(anchor))) anchor = '';
   const parts = [prefix, framing, subject, expression, attire, anchor, light].filter(Boolean);
   if (prose) return parts.map(scrub).join('. ').replace(/\.\s*\./g, '.').trim();
   return parts.join(', ').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ');

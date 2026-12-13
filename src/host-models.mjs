@@ -12,7 +12,6 @@ const CANDIDATES = [
   process.env.WHALELIFE_CONFIG,
   process.env.WHALELIFE_HOME ? join(process.env.WHALELIFE_HOME, 'config', 'config.json') : '',
   join(process.cwd(), 'config', 'config.json'),
-  'K:\\WhaleLife\\whalelife\\config\\config.json',
 ].filter(Boolean);
 
 let configCache = null;

@@ -127,7 +127,11 @@ export async function apply(ctx: any) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
     // 只给本游戏的页面装配入口，平台原模板与其它游戏保持原样。
-    res.end(sharedTable.replace('</head>', '<script type="module" src="' + base + 'board.js?v=' + Date.now() + '"></script></head>'));
+    const entry = base + 'board.js';
+    const versioned = entry + '?v=' + Date.now();
+    const imports = JSON.stringify({ imports: { [entry]: versioned } });
+    res.end(sharedTable.replace('<head>', '<head><script type="importmap">' + imports + '</script>')
+      .replace('</head>', '<script type="module" src="' + versioned + '"></script></head>'));
   }, { title, navigation: true, settings: true });
 
   // 每次请求现读磁盘：改完 board.js / board.css 硬刷页面就生效，不用重载插件。
@@ -655,7 +659,7 @@ export async function apply(ctx: any) {
   // 否则换过世界之后横幅会永远不出现——它拿着默认世界的名单去查另一套房间。
   post('scene-bg/list', async (payload: any = {}) => {
     const asked = String(payload?.world ?? '').trim();
-    const worlds = /^[a-z][a-z0-9_]{2,23}$/.test(asked) ? [asked] : listWorlds().map((w: any) => w.id);
+    const worlds = listWorlds().map(w => w.id).filter(id => !asked || id === asked);
     const rooms: string[] = [];
     const byRoom: Record<string, string> = {};
     for (const world of worlds) {
@@ -693,8 +697,10 @@ export async function apply(ctx: any) {
 
   // 删世界包：连带把门厅默认世界挪到剩下的第一个——否则默认世界没了，门厅读不到入口整页报错。
   post('worlds/delete', async ({ id: worldId }: any) => {
+    const current = configuredWorldId(readGameConfig());
     const info = deleteWorld(worldId);
-    if (configuredWorldId(readGameConfig()) === info.id) {
+    packs.delete(info.id);
+    if (current === info.id) {
       let saved: any = {};
       try { saved = JSON.parse(await readFile(gameSettingsFile, 'utf8')) ?? {}; } catch { saved = {}; }
       await writeFile(gameSettingsFile, JSON.stringify({ ...saved, world: info.rest[0] }, null, 2) + '\n', 'utf8');
