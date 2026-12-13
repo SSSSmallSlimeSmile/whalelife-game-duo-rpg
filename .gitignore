@@ -1,0 +1,24 @@
+# ===== 运行数据：会写、会变、属于这一台机器 =====
+data/matches/
+data/saves/
+data/legacy.json
+models-cache.json
+
+# ===== 临时与备份 =====
+tmp/
+backups/
+voice-cache/
+*.bak-*
+
+# ===== 生成物：可重画，不进仓库 =====
+art/
+worlds/*/scenes/*.png
+portraits/
+
+# ===== 系统杂项 =====
+node_modules/
+.DS_Store
+Thumbs.db
+
+# 带日期戳的临时副本（如 board.js.20261214-xxx）
+*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*

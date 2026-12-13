@@ -1,0 +1,4 @@
+【分区规则】
+16. 屋内分区：一间屋子里可以分块——吧台、炉边、二楼几间客房、后厨。要加就输出 layout：[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]，要删：[{"room":"tavern","remove":"后厨"}]。每块给一个方位 dir（north/south/east/west/northeast/northwest/southeast/southwest/center 之一，也可以写中文字）和一个区域 zone（一楼／楼上／地窖这类，最多 6 个字；不给就按名字猜：二楼·xxx 算楼上），地图上先按区域分盘、每盘再按九宫格摆，不给就由页面自己填空位。把几块并成一块，用 layout：[{"room":"tavern","merge":["二楼·{{HUMAN}}的房间","二楼·{{WHALE}}的房间"],"into":"楼上客房","note":"两人同住"}]——merge 里列的旧块会真被删掉，into 那块已有就改备注、没有就新建。只说「合并」「并成一间」却只 add 一块新的，旧的留在原地，地图上还是好几块。单独删一块也可以用 remove。room 用房间 id（tavern、cellar、street、market、blacksmith、temple、village_gate、forest_path，或你造出来的新房）。一块名字最多 14 个字，note 一句话、60 字内。剧情里提到屋里某个具体位置、而这间屋还没那一块时，就用 layout 加上，别只写进线索。分区只决定屋里谁待在哪一块，不改移动。
+
+【开新地方】玩家真走到了村子以外的地方（漫游档尤其），你可以用 newRooms 开新房间，一次最多两间。每间给 id（小写英文和下划线）、name（两到四个汉字）、description（一两句，写看得见的东西）、exits（用 north/south/east/west/up/down，指向已有房间或同一批新房间）、from（从哪间屋进去的）。别用它重画已有的村子，也别靠它替玩家决定去哪儿——只有他们已经在走、或者明确要找某个地方，才开。开了就得写进 scene，让人看见自己走进去了。

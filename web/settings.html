@@ -1,0 +1,1239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双人跑团 · 设置</title>
+<style>
+  :root {
+    --paper: #f4f2e8; --card: #fbfaf4; --ink: #2b2723; --dim: #7a7266;
+    --line: #ded8c8; --gold: #a8863f; --bad: #a4462f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 14px/1.65 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+    padding: 18px 26px 12px; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .04em; font-weight: 600; }
+  header .hint { color: var(--dim); }
+  header a { color: var(--gold); text-decoration: none; }
+  header a:hover { text-decoration: underline; }
+  main {
+    display: grid; grid-template-columns: minmax(330px, 420px) 1fr;
+    gap: 22px; padding: 20px 26px 60px; align-items: start;
+  }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .sec {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px 16px; margin-bottom: 16px;
+  }
+  .sec h2 {
+    font-size: 12px; letter-spacing: .12em; color: var(--dim);
+    margin: 0 0 12px; font-weight: 600; text-transform: uppercase;
+  }
+  .sec h2 .tag {
+    font-size: 11px; letter-spacing: 0; color: var(--gold);
+    border: 1px solid currentColor; border-radius: 20px; padding: 0 7px; margin-left: 6px;
+  }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+  .row > span:first-child {
+    flex: 0 0 78px; color: var(--dim); font-size: 13px;
+  }
+  select, input[type="number"], input[type="text"], textarea {
+    flex: 1; min-width: 0; font: inherit; color: var(--ink);
+    background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 8px;
+  }
+  textarea { resize: vertical; width: 100%; line-height: 1.5; }
+  select:focus, input:focus, textarea:focus {
+    outline: none; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(168,134,63,.15);
+  }
+  /* 长提示会把同一行的下拉挤成一根箭头：给控件保底宽度，提示窄了就自己换行 */
+  .row > select, .row > input[type="text"], .row > input[type="number"] { flex: 1 1 9em; min-width: 7.5em; }
+  .row > .hint { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .hint { color: var(--dim); font-size: 12px; }
+  .hint.bad { color: var(--bad); }
+  .hint.ok { color: var(--gold); }
+  button {
+    font: inherit; cursor: pointer; border-radius: 7px; padding: 7px 16px;
+    border: 1px solid var(--gold); background: var(--gold); color: #fff;
+    letter-spacing: .04em;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: .5; cursor: default; filter: none; }
+  button.ghost { background: #fff; color: var(--gold); }
+button.ghost.on { background: var(--gold); border-color: var(--gold); color: #fff; font-weight: 700; }
+  .card {
+    border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 12px;
+  }
+  .card:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+  .card h3 { font-size: 13px; margin: 0 0 8px; font-weight: 600; letter-spacing: .05em; }
+  .card textarea { min-height: 62px; }
+  /* 相册 */
+  .al-group { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 14px; }
+  .al-group:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+  .al-group > h3 { font-size: 13px; margin: 0 0 6px; letter-spacing: .05em; }
+  .al-group > h3 .n { color: var(--dim); font-weight: 400; margin-left: 6px; font-size: 12px; }
+  .al-match { margin: 10px 0 5px; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .al-match .live { color: var(--bad); border: 1px solid currentColor; border-radius: 20px; padding: 0 6px; font-size: 11px; }
+  .al-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 4px; }
+  .al-tile { position: relative; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #fff; cursor: pointer; }
+  .al-tile img { display: block; width: 100%; height: 148px; object-fit: cover; background: #efe9da; }
+  .al-tile.on { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(168,134,63,.35); }
+  .al-tile .box { position: absolute; top: 5px; left: 5px; width: 18px; height: 18px; border-radius: 4px; border: 1px solid #fff; background: rgba(0,0,0,.35); }
+  .al-tile.on .box { background: var(--gold); border-color: var(--gold); }
+  .al-tile .box::after { content: '\2713'; color: #fff; font-size: 12px; line-height: 18px; display: block; text-align: center; opacity: 0; }
+  .al-tile.on .box::after { opacity: 1; }
+  .al-tile .cap { padding: 3px 6px; font-size: 11px; color: var(--dim); line-height: 1.35; min-height: 2.7em; }
+  .al-tile.lock { opacity: .5; cursor: not-allowed; }
+  .thumb {
+    width: 56px; height: 78px; flex: 0 0 auto; border-radius: 5px;
+    background: #efe9da; border: 1px solid var(--line); object-fit: contain;
+  }
+  .thumbWrap { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+  .thumbWrap .col { flex: 1; min-width: 0; }
+  .thumbWrap .col input { width: 100%; margin-bottom: 6px; }
+  .actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  #result { margin-top: 16px; }
+  #result img {
+    display: block; max-width: 100%; max-height: 58vh; width: auto; object-fit: contain;
+    border-radius: 8px; border: 1px solid var(--line); background: #eee;
+    margin: 0 auto;
+  }
+  #result .caption { margin-top: 8px; }
+  #promptBox { min-height: 84px; margin-bottom: 10px; }
+  .hidden { display: none !important; }
+  /* 试画单独一页：同一个文件，只留右边那一栏。 */
+  body.only-try main { grid-template-columns: 1fr; max-width: 860px; }
+  body.only-try main > div:first-child { display: none; }
+  /* 三个页签：画面 / 体验 / 裁判 */
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+  .tabs button {
+    padding: 7px 16px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: #4a463c; font: inherit; cursor: pointer;
+  }
+  .tabs button.on { background: var(--gold); border-color: var(--gold); color: #fff; }
+  .tabs button:hover { border-color: var(--gold); }
+  main.single { grid-template-columns: 1fr; }
+  main.single > .pane-right { display: none; }
+  body.only-try .tabs { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>设置</h1>
+  <div class="hint">画面 · 体验 · 裁判 —— 改完点「存」，下一张生效；剧本改完下一局开桌生效 · <a href="#" id="viewSwitch">试画</a> · <a href="#" id="backTableLink">回桌</a></div>
+</header>
+<main>
+  <div class="pane-left">
+    <div class="tabs" id="tabs">
+      <button type="button" data-tab="art" class="on">画面</button>
+      <button type="button" data-tab="exp">体验</button>
+      <button type="button" data-tab="gm">裁判</button>
+    </div>
+
+
+    <section class="sec" data-tab="art">
+      <h2>形象<span class="tag">不喂裁判</span></h2>
+      <label class="row"><span>默认服装</span>
+        <select id="attireMode"><option value="period">时代装</option><option value="modern">现代装</option></select>
+      </label>
+      <div id="cards"></div>
+    </section>
+
+    <section class="sec" data-tab="art">
+      <h2>出图 · 后端</h2>
+      <label class="row"><span>后端</span>
+        <select id="backend"><option value="local">本地 · ComfyUI</option><option value="cloud">云端 · Gemini</option></select>
+      </label>
+      <label class="row"><span>连接</span><select id="provider"></select></label>
+      <label class="row"><span>工作流</span><select id="workflow"></select></label>
+      <label class="row"><span>人像</span><select id="portraitWf"></select></label>
+      <label class="row"><span>步数</span><input id="steps" type="number" min="1" max="80" step="1" placeholder="随工作流"></label>
+      <label class="row"><span>CFG</span><input id="cfg" type="number" min="1" max="15" step="0.1" placeholder="随工作流"></label>
+      <div class="hint" id="modelInfo">正在读…</div>
+    </section>
+
+    <section class="sec" data-tab="art">
+      <h2>出图 · 画风 / 光影</h2>
+      <label class="row"><span>画风</span><select id="style"></select></label>
+      <label class="row"><span>光影</span><select id="lighting"></select></label>
+      <div class="hint" id="styleHint"></div>
+      <div class="hint" id="worldRec" style="display:none"></div>
+      <div class="hint">换画风后八间房的底图还是旧的，桌上「补齐八间房底图」按一下重画。</div>
+    </section>
+
+    <section class="sec" data-tab="exp">
+      <h2>嗓子<span class="tag">这台机器通用</span></h2>
+      <label class="row"><span>念台词</span><input id="ttsLine" type="checkbox"> <span class="hint">勘交完一步，把他的话念出来；不念场面，也不念你打的字</span></label>
+      <label class="row"><span>念桌聊</span><input id="ttsChat" type="checkbox"> <span class="hint">本桌聊天里勘自己说的那句也念</span></label>
+      <label class="row"><span>谁来念</span><select id="ttsProvider"></select></label>
+      <div class="hint" id="ttsNote">默认关着。同一句只念一遍，换一局也记得你选的哪条嗓子。</div>
+      <div class="saves"><button id="ttsTry" type="button">试一句</button><span id="ttsState" class="hint"></span></div>
+    </section>
+
+    <section class="sec" data-tab="exp">
+      <h2>正文长度<span class="tag">下一回合生效</span></h2>
+      <label class="row"><span>最少</span><input id="sceneMin" type="number" min="80" max="2000" style="width:6.5em"> <span class="hint">字，只算叙事正文</span></label>
+      <label class="row"><span>最多</span><input id="sceneMax" type="number" min="80" max="2000" style="width:6.5em"> <span class="hint">超一点不砍也不提醒，这一段事说完就收住</span></label>
+      <div class="hint" id="sceneLenHint">正在读…</div>
+      <div class="saves"><button id="sceneLenSave">存正文长度</button></div>
+    </section>
+
+    <section class="sec" data-tab="gm">
+      <h2>越界尺度<span class="tag">下一局生效</span></h2>
+      <p class="hint">管裁判能在场面里把玩家写到多细。0 只写世界，3 几乎全放；改的是引擎喂给它的规矩，不是让它自由发挥。</p>
+      <input id="detailRange" type="range" min="0" max="3" step="1" aria-label="越界尺度" style="width:100%">
+      <div class="hint"><b id="detailName"></b> <span id="detailBlurb"></span></div>
+      <div class="saves"><button id="detailSave" type="button">存这一档</button><span class="hint" id="detailState"></span></div>
+    </section>
+
+    <section class="sec" data-tab="gm">
+      <h2>内容尺度<span class="tag">下一局生效</span></h2>
+      <label class="row"><span>档位</span><select id="contentSel"></select></label>
+      <div class="hint" id="contentBlurb"></div>
+      <div class="saves"><button id="contentSave" type="button">存这一档</button><span class="hint" id="contentState"></span></div>
+      <p class="hint">现实那两条不放开：真实存在的人、未成年人，不管哪一档都不写。</p>
+    </section>
+
+    <section class="sec" data-tab="gm">
+      <h2>模型<span class="tag">下一回合生效</span></h2>
+      <p class="hint">裁判管世界，插图只管那一句英文画面提示词。两路分开调，上下文不互相污染，提示词也能各写各的。</p>
+      <label class="row"><span>裁判</span><select id="gmModel"></select></label>
+      <label class="row"><span>插图</span><select id="artModel"></select></label>
+      <div class="hint" id="modelHint">正在读…</div>
+      <div class="saves"><button id="modelSave" type="button">存模型</button><span class="hint" id="modelState"></span></div>
+    </section>
+
+    <section class="sec" data-tab="gm">
+      <h2>人格<span class="tag">下一局生效</span></h2>
+      <p class="hint">两份分开写：裁判管世界和 NPC，插图只管那一句英文画面提示词。裁判人格与尺度在下一局生效，插图设定从下一张生效。</p>
+      <div class="saves"><button type="button" id="pkind-gm" class="ghost on">裁判人格</button><button type="button" id="pkind-art" class="ghost">插图人格</button></div>
+      <textarea id="personaText" rows="14" spellcheck="false" placeholder="正在读人格设定…" style="width:100%;min-height:260px;font-family:inherit;font-size:.86em;line-height:1.55"></textarea>
+      <div class="saves"><button id="personaSave" type="button" disabled>保存</button><button id="personaReset" type="button" class="ghost" disabled>恢复内置</button><span class="hint" id="personaState"></span></div>
+    </section>
+
+    <div class="actions">
+      <button id="save">存参数</button>
+      <span id="saveState" class="hint"></span>
+    </div>
+  </div>
+
+  <div class="pane-right">
+    <section class="sec" data-tab="art">
+      <h2>试画</h2>
+      <div class="grid2">
+        <label class="row"><span>镜头</span>
+          <select id="kind">
+            <option value="portrait">人像</option>
+            <option value="group">多人</option>
+            <option value="scene">场景</option>
+            <option value="closeup">特写</option>
+          </select>
+        </label>
+        <label class="row"><span>房间</span><select id="room"></select></label>
+        <label class="row" id="partyRow"><span>人数</span>
+          <select id="party">
+            <option value="two">双人</option>
+            <option value="solo">单人</option>
+            <option value="three">三人</option>
+            <option value="all">其它</option>
+          </select>
+        </label>
+        <label class="row" id="whoRow"><span>人</span><select id="who"></select></label>
+        <label class="row" id="castRow"><span>谁入画</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap">
+          <select id="cast1" aria-label="第一位"></select>
+          <select id="cast2" aria-label="第二位"></select>
+          <select id="cast3" aria-label="第三位"></select>
+        </span></label>
+        <label class="row hidden" id="castOtherRow"><span></span><span class="hint">不选人，画面全凭那句描述决定。</span></label>
+        <label class="row" id="frameRow"><span>构图</span>
+          <select id="frame">
+            <option value="upper">半身</option>
+            <option value="cowboy">七分身</option>
+            <option value="full">全身</option>
+            <option value="free">其它</option>
+          </select>
+        </label>
+      </div>
+      <label class="row"><span id="moodLabel">表情/动作</span>
+        <select id="mood">
+          <option value="">不指定</option>
+          <option value="smile">微笑</option>
+          <option value="gaze">凝视</option>
+          <option value="calm">沉静</option>
+          <option value="tired">疲惫</option>
+          <option value="alert">警觉</option>
+          <option value="laugh">笑出声</option>
+          <option value="reach">伸手去够</option>
+          <option value="turn">转身回看</option>
+          <option value="walk">并肩走着</option>
+          <option value="hand">递过来一件东西</option>
+          <option value="bow">低头在听</option>
+          <option value="arms">抱臂靠着</option>
+          <option value="look_up">抬头看</option>
+        </select>
+      </label>
+      <label class="row"><span>自定义</span><input id="custom" type="text" maxlength="200" placeholder="英文更准；中文会自动翻"></label>
+      <label class="row"><span>模式</span>
+        <select id="mode">
+          <option value="build">按形象卡拼提示词</option>
+          <option value="direct">直接写英文提示词</option>
+        </select>
+      </label>
+      <textarea id="promptBox" placeholder="直接模式：在这里写英文提示词。拼提示词模式：这一栏填给场景/特写的画面描述（可留空）。"></textarea>
+      <div class="actions">
+        <button id="draw">画一张（约 30–70 秒）</button>
+        <span id="drawState" class="hint"></span>
+      </div>
+      <div id="result"></div>
+    </section>
+
+    <section class="sec" data-tab="art">
+      <h2>相册 <span class="tag" id="albumStat">读取中</span></h2>
+      <div class="actions" style="margin-bottom:10px">
+        <button id="albumSelAll" class="ghost" type="button">全选本组</button>
+        <button id="albumDel" class="ghost" type="button" disabled>删掉选中的</button>
+        <span id="albumState" class="hint"></span>
+      </div>
+      <div id="album"><div class="hint">读取中…</div></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const GAME_ID = (() => {
+    const m = location.pathname.match(/^\/plugins\/games\/([^/]+)\//);
+    return m ? m[1] : 'duo-rpg';
+  })();
+  const BASE = '/plugins/games/' + GAME_ID + '/';
+  var NPCS = {
+    marta_innkeeper: '玛塔', sera_stranger: '瑟拉', tobias_blacksmith: '托比亚斯',
+    elder_morris: '莫里斯', captain_aldric: '奥德里克'
+  };
+  // 形象卡按角色槽存，名字在门厅里随便改，卡不会跟着丢。
+  var PLAYERS = ['human', 'whale'];
+  var PLAYER_LABEL = { human: '玩家一（你）', whale: '玩家二（同伴）' };
+  var state = { visuals: null, files: [], providers: [] };
+
+  function $(id) { return document.getElementById(id); }
+  function note(el, text, cls) {
+    el.textContent = text;
+    el.className = 'hint' + (cls ? ' ' + cls : '');
+  }
+  function api(route, body) {
+    return fetch(BASE + route, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+        return data;
+      });
+    });
+  }
+  function fillSelect(select, pairs, value) {
+    select.innerHTML = '';
+    pairs.forEach(function (pair) {
+      var opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      select.appendChild(opt);
+    });
+    if (value != null) select.value = value;
+  }
+
+  // ---------- 读参数 ----------
+  api('settings/art', {}).then(function (data) {
+    var s = data.settings || {};
+    state.files = data.files || [];
+    state.providers = data.providers || [];
+    var workflows = state.files.map(function (name) { return [name, name.replace(/\.json$/, '')]; });
+    if (!workflows.some(function (p) { return p[0] === s.workflow; })) workflows.unshift([s.workflow, s.workflow]);
+    fillSelect($('workflow'), workflows, s.workflow);
+    fillSelect($('portraitWf'), workflows.slice(), s.portraitWorkflow || s.workflow);
+    fillSelect($('provider'), state.providers.map(function (p) { return [p.id, p.name]; }), s.provider || (state.providers[0] && state.providers[0].id));
+    $('backend').value = s.backend || 'local';
+    $('steps').value = s.steps != null ? s.steps : '';
+    $('cfg').value = s.cfg != null ? s.cfg : '';
+    $('backend').dataset.loaded = '1';
+    var info = data.info || {};
+    note($('modelInfo'),
+      (info.model ? '模型 ' + info.model + '（' + (info.steps != null ? info.steps : '?') + ' 步 / CFG ' + (info.cfg != null ? info.cfg : '?') + '）' : (info.error || '读不到工作流的模型名')),
+      info.error ? 'bad' : '');
+    syncBackend();
+    state.recommend = data.recommend || null;
+    paintWorldRec();
+  }).catch(function (error) { note($('modelInfo'), '出图设定读不到：' + error.message, 'bad'); });
+
+  // 画风 / 光影选项 + 当前提示词预览
+  var STYLE_LABELS = {}, STYLE_PREFIX = {}, LIGHT_LABELS = {};
+  api('art/try/info', {}).then(function (data) {
+    var styles = data.styles || {};
+    Object.keys(styles).forEach(function (key) {
+      STYLE_LABELS[key] = styles[key].label;
+      STYLE_PREFIX[key] = styles[key].prefix;
+    });
+    fillSelect($('style'), Object.keys(styles).map(function (k) { return [k, styles[k].label]; }), data.settings && data.settings.style);
+    var lights = data.lighting || {};
+    Object.keys(lights).forEach(function (k) { LIGHT_LABELS[k] = lights[k].label; });
+    fillSelect($('lighting'), Object.keys(lights).map(function (k) { return [k, lights[k].label]; }), data.settings && data.settings.lighting);
+    showStyleHint();
+    $('style').onchange = showStyleHint;
+    paintWorldRec();
+  }).catch(function (error) { note($('styleHint'), '画风选项读不到：' + error.message, 'bad'); });
+
+  // 世界包自带的推荐生图设置：只显示，不自动套——点「按它配」才写进 art-settings.json。
+  function paintWorldRec() {
+    var box = $('worldRec');
+    if (!box) return;
+    var rec = state.recommend;
+    if (!rec || typeof rec !== 'object') { box.style.display = 'none'; return; }
+    var bits = [];
+    if (rec.modelHint) bits.push(rec.modelHint);
+    if (Array.isArray(rec.loras) && rec.loras.length) bits.push('LoRA ' + rec.loras.join(' + '));
+    if (rec.style) bits.push('画风 ' + (STYLE_LABELS[rec.style] || rec.style));
+    if (rec.lighting) bits.push('光影 ' + (LIGHT_LABELS[rec.lighting] || (rec.lighting === 'auto' ? '跟随场面' : rec.lighting)));
+    if (rec.steps != null) bits.push(rec.steps + ' 步');
+    if (rec.cfg != null) bits.push('CFG ' + rec.cfg);
+    if (rec.sampler) bits.push(rec.sampler);
+    if (!bits.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.innerHTML = '';
+    var span = document.createElement('span');
+    span.textContent = '这个世界推荐：' + bits.join(' · ');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '按它配';
+    btn.style.marginLeft = '8px';
+    btn.style.fontSize = '12px';
+    btn.style.padding = '2px 8px';
+    btn.onclick = applyWorldRec;
+    box.appendChild(span);
+    box.appendChild(btn);
+  }
+
+  function applyWorldRec() {
+    var rec = state.recommend;
+    if (!rec) return;
+    var patch = {};
+    if (rec.style) patch.style = rec.style;
+    if (rec.lighting) patch.lighting = rec.lighting;
+    if (rec.steps != null) patch.steps = Number(rec.steps);
+    if (rec.cfg != null) patch.cfg = Number(rec.cfg);
+    if (!Object.keys(patch).length) { note($('worldRec'), '这份推荐里没有能自动套的参数', 'bad'); return; }
+    note($('worldRec'), '按推荐存…');
+    api('settings/art', { settings: patch }).then(function (data) {
+      var saved = data.settings || {};
+      if (saved.style) $('style').value = saved.style;
+      if (saved.lighting) $('lighting').value = saved.lighting;
+      $('steps').value = saved.steps != null ? saved.steps : '';
+      $('cfg').value = saved.cfg != null ? saved.cfg : '';
+      if (typeof showStyleHint === 'function') showStyleHint();
+      note($('worldRec'), '已按推荐配好（画风 / 光影 / 步数 / CFG），下一张生效', 'ok');
+    }).catch(function (error) { note($('worldRec'), '按推荐保存失败：' + error.message, 'bad'); });
+  }
+
+  function showStyleHint() {
+    var key = $('style').value;
+    note($('styleHint'), STYLE_PREFIX[key] ? '前缀：' + STYLE_PREFIX[key] : '', '');
+  }
+
+  // ---------- 形象卡 ----------
+  api('settings/visuals', {}).then(function (data) {
+    state.visuals = data.visuals;
+    renderCards();
+  }).catch(function (error) {
+    $('cards').textContent = '形象卡读不到：' + error.message;
+  });
+
+  function renderCards() {
+    var v = state.visuals;
+    $('attireMode').value = v.attireMode || 'period';
+    var host = $('cards');
+    host.innerHTML = '';
+    PLAYERS.forEach(function (name) {
+      var card = v.players[name];
+      var box = document.createElement('div');
+      box.className = 'card';
+      var h = document.createElement('h3');
+      h.textContent = PLAYER_LABEL[name] || name;
+      box.appendChild(h);
+
+      var wrap = document.createElement('div');
+      wrap.className = 'thumbWrap';
+      var img = document.createElement('img');
+      img.className = 'thumb';
+      img.alt = (PLAYER_LABEL[name] || name) + ' 的形象图';
+      if (card.portrait) img.src = BASE + 'portrait.png?who=' + encodeURIComponent(name) + '&v=' + Date.now();
+      else img.style.visibility = 'hidden';
+      var col = document.createElement('div');
+      col.className = 'col';
+      var look = document.createElement('textarea');
+      look.value = card.look || '';
+      look.placeholder = '英文外貌短语';
+      look.dataset.field = 'look';
+      look.dataset.who = name;
+      var file = document.createElement('input');
+      file.type = 'file';
+      file.accept = 'image/png,image/jpeg,image/webp';
+      file.onchange = function () { uploadPortrait(name, file.files[0], img); };
+      col.appendChild(look);
+      col.appendChild(file);
+      wrap.appendChild(img);
+      wrap.appendChild(col);
+      box.appendChild(wrap);
+
+      box.appendChild(row('服装档', selectOf([['auto', '跟随默认'], ['period', '时代装'], ['modern', '现代装']], card.attire, 'attire', name)));
+      box.appendChild(row('时代装', textOf(card.attirePeriod, 'attirePeriod', name)));
+      box.appendChild(row('现代装', textOf(card.attireModern, 'attireModern', name)));
+      box.appendChild(row('种子', numberOf(card.seed, 'seed', name)));
+      host.appendChild(box);
+    });
+  }
+  function row(label, control) {
+    var el = document.createElement('label');
+    el.className = 'row';
+    var span = document.createElement('span');
+    span.textContent = label;
+    el.appendChild(span);
+    el.appendChild(control);
+    return el;
+  }
+  function selectOf(pairs, value, field, who) {
+    var sel = document.createElement('select');
+    pairs.forEach(function (p) {
+      var opt = document.createElement('option');
+      opt.value = p[0];
+      opt.textContent = p[1];
+      sel.appendChild(opt);
+    });
+    sel.value = value || pairs[0][0];
+    sel.dataset.field = field;
+    sel.dataset.who = who;
+    return sel;
+  }
+  function textOf(value, field, who) {
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = value || '';
+    input.dataset.field = field;
+    input.dataset.who = who;
+    return input;
+  }
+  function numberOf(value, field, who) {
+    var input = document.createElement('input');
+    input.type = 'number';
+    input.min = '100000';
+    input.max = '999999999';
+    input.step = '1';
+    input.value = value != null ? value : '';
+    input.placeholder = '留空则随机';
+    input.dataset.field = field;
+    input.dataset.who = who;
+    return input;
+  }
+
+  function uploadPortrait(name, file, img) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      api('settings/portrait', { who: name, image: reader.result }).then(function (data) {
+        img.src = data.url;
+        img.style.visibility = 'visible';
+        note($('saveState'), name + ' 的形象图存好了（' + Math.round((data.bytes || 0) / 1024) + ' KB）', 'ok');
+      }).catch(function (error) { note($('saveState'), '形象图上传失败：' + error.message, 'bad'); });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ---------- 存 ----------
+  $('save').onclick = function () {
+    var btn = $('save');
+    btn.disabled = true;
+    note($('saveState'), '保存中…');
+    var settings = {
+      backend: $('backend').value,
+      provider: $('provider').value,
+      workflow: $('workflow').value,
+      portraitWorkflow: $('portraitWf').value,
+      steps: $('steps').value === '' ? null : Number($('steps').value),
+      cfg: $('cfg').value === '' ? null : Number($('cfg').value),
+      style: $('style').value,
+      lighting: $('lighting').value
+    };
+    var players = {};
+    PLAYERS.forEach(function (name) {
+      var card = {};
+      card.look = state.visuals.players[name].look;
+      card.attire = state.visuals.players[name].attire;
+      card.attirePeriod = state.visuals.players[name].attirePeriod;
+      card.attireModern = state.visuals.players[name].attireModern;
+      card.seed = state.visuals.players[name].seed;
+      card.portrait = state.visuals.players[name].portrait;
+      players[name] = card;
+    });
+    document.querySelectorAll('#cards [data-field]').forEach(function (input) {
+      var who = input.dataset.who;
+      var field = input.dataset.field;
+      if (!players[who]) return;
+      if (field === 'seed') {
+        players[who].seed = input.value === '' ? undefined : Number(input.value);
+        if (players[who].seed === undefined) delete players[who].seed;
+      } else {
+        players[who][field] = input.value;
+      }
+    });
+    api('settings/art', { settings: settings }).then(function (data) {
+      state.visuals.attireMode = $('attireMode').value;
+      return api('settings/visuals', { visuals: { players: players, attireMode: $('attireMode').value } })
+        .then(function (vis) {
+          state.visuals = vis.visuals;
+          note($('saveState'), '存好了，下一张生效', 'ok');
+        });
+    }).catch(function (error) {
+      note($('saveState'), error.message, 'bad');
+    }).then(function () {
+      btn.disabled = false;
+    });
+  };
+
+  // ---------- 试画 ----------
+  var castPairs = PLAYERS.map(function (n) { return [n, PLAYER_LABEL[n] || n]; }).concat(
+    Object.keys(NPCS).map(function (k) { return [k, NPCS[k] + '（NPC）']; }));
+  fillSelect($('who'), castPairs, 'whale');
+  fillSelect($('cast1'), castPairs, 'human');
+  fillSelect($('cast2'), castPairs, 'whale');
+  fillSelect($('cast3'), castPairs, Object.keys(NPCS)[0]);
+  var CAST_SIZE = { solo: 1, two: 2, three: 3, all: 0 };
+  function castNow() {
+    var party = $('party').value;
+    var n = Object.prototype.hasOwnProperty.call(CAST_SIZE, party) ? CAST_SIZE[party] : 2;
+    if (!n) return [];
+    var all = [$('cast1').value, $('cast2').value, $('cast3').value];
+    return all.slice(0, n);
+  }
+  $('kind').onchange = syncKind;
+  $('mode').onchange = syncKind;
+  $('party').onchange = syncKind;
+  function syncKind() {
+    var kind = $('kind').value;
+    var direct = $('mode').value === 'direct';
+    var party = $('party').value;
+    $('partyRow').classList.toggle('hidden', kind !== 'group');
+    $('whoRow').classList.toggle('hidden', kind !== 'portrait');
+    $('whoRow').querySelector('select').disabled = kind !== 'portrait';
+    var noCast = party === 'all';
+    $('castRow').classList.toggle('hidden', kind !== 'group' || noCast);
+    $('castOtherRow').classList.toggle('hidden', kind !== 'group' || !noCast);
+    var n = Object.prototype.hasOwnProperty.call(CAST_SIZE, party) ? CAST_SIZE[party] : 2;
+    ['cast1', 'cast2', 'cast3'].forEach(function (id, i) { $(id).style.display = i < n ? '' : 'none'; });
+    $('frameRow').classList.toggle('hidden', kind !== 'portrait');
+    $('promptBox').placeholder = direct
+      ? '直接模式：在这里写英文提示词，原样发出去。'
+      : (kind === 'scene' || kind === 'closeup')
+        ? '场景/特写：在这里写画面描述（英文），留空就用默认房间描述。'
+        : '拼提示词模式：这一栏一般留空。';
+    $('custom').disabled = direct;
+  }
+  syncKind();
+
+  function syncBackend() {
+    var cloud = $('backend').value === 'cloud';
+    $('workflow').closest('.row').classList.toggle('hidden', cloud);
+    $('portraitWf').closest('.row').classList.toggle('hidden', cloud);
+    $('steps').closest('.row').classList.toggle('hidden', cloud);
+    $('cfg').closest('.row').classList.toggle('hidden', cloud);
+    $('provider').closest('.row').classList.toggle('hidden', !cloud);
+  }
+  $('backend').onchange = syncBackend;
+
+  // 刷新之后，上一张试画还在（tmp 里最新那张）
+  api('art/try/latest', {}).then(function (data) {
+    if (!data || !data.url) return;
+    var wrap = document.createElement('div');
+    var img = document.createElement('img');
+    img.src = data.url + '&v=' + (data.at || Date.now());
+    img.alt = '上一次试画';
+    var cap = document.createElement('div');
+    cap.className = 'hint caption';
+    cap.textContent = '上一次试画' + (data.at ? ' · ' + new Date(data.at).toLocaleString() : '');
+    wrap.appendChild(img);
+    wrap.appendChild(cap);
+    $('result').innerHTML = '';
+    $('result').appendChild(wrap);
+  }).catch(function () {});
+
+  var polling = null;
+  $('draw').onclick = function () {
+    if (polling) return;
+    var btn = $('draw');
+    btn.disabled = true;
+    $('result').innerHTML = '';
+    note($('drawState'), '提交中…');
+    var payload = {
+      kind: $('kind').value,
+      room: $('room').value,
+      who: $('kind').value === 'scene' || $('kind').value === 'closeup' ? '' : $('who').value,
+      frame: $('frame').value,
+      party: $('party').value,
+      cast: castNow(),
+      mood: $('mood').value,
+      custom: $('custom').value,
+      mode: $('mode').value,
+      prompt: $('promptBox').value,
+      artPrompt: $('promptBox').value
+    };
+    // 每一镜单独送入画名单，后端按 + 串起来，双人不再写死。
+    if (payload.kind === 'group') payload.who = castNow().join('+'); else delete payload.cast;
+    api('art/try', payload).then(function () {
+      var started = Date.now();
+      polling = setInterval(function () {
+        api('art/try/status', {}).then(function (data) {
+          if (data.state === 'running') {
+            note($('drawState'), '画着… ' + Math.round((Date.now() - started) / 1000) + ' 秒');
+            return;
+          }
+          clearInterval(polling);
+          polling = null;
+          btn.disabled = false;
+          if (data.state === 'done') {
+            note($('drawState'), '画好了，' + (data.ms / 1000).toFixed(1) + ' 秒', 'ok');
+            var wrap = document.createElement('div');
+            var img = document.createElement('img');
+            img.src = data.url + '&v=' + Date.now();
+            img.alt = '试画结果';
+            var cap = document.createElement('div');
+            cap.className = 'hint caption';
+            cap.textContent = '镜头 ' + data.kind + (data.who ? ' · ' + data.who : '') + ' · ' + (data.ms / 1000).toFixed(1) + ' 秒';
+            wrap.appendChild(img);
+            wrap.appendChild(cap);
+            $('result').innerHTML = '';
+            $('result').appendChild(wrap);
+          } else if (data.state === 'failed') {
+            note($('drawState'), '失败了：' + (data.error || '不知道原因'), 'bad');
+          } else {
+            note($('drawState'), '没拿到任务，重试一次。', 'bad');
+          }
+        }).catch(function (error) {
+          clearInterval(polling);
+          polling = null;
+          btn.disabled = false;
+          note($('drawState'), '查询失败：' + error.message, 'bad');
+        });
+      }, 2000);
+    }).catch(function (error) {
+      btn.disabled = false;
+      note($('drawState'), error.message, 'bad');
+    });
+  };
+})();
+</script>
+<script>
+(function () {
+const GAME_ID = (() => {
+  const m = location.pathname.match(/^\/plugins\/games\/([^/]+)\//);
+  return m ? m[1] : 'duo-rpg';
+})();
+const BASE = '/plugins/games/' + GAME_ID + '/';
+// 「其它」构图：朝向交给描述，标签改口。
+// 这一块是独立的 <script>，上面那块把 $ 关在 IIFE 里，这里拿不到——自带一个。
+function $(id) { return document.getElementById(id); }
+(function () {
+  var f = $('frame'), lb = $('moodLabel'), cu = $('custom');
+  if (!f || !lb) return;
+  var sync = function () {
+    var free = f.value === 'free';
+    lb.textContent = free ? '构图/动作描述' : '表情/动作';
+    if (cu) cu.placeholder = free ? '写构图也行，如：背对镜头，坐在窗边' : '英文更准；中文会自动翻';
+  };
+  f.addEventListener('change', sync);
+  sync();
+})();
+
+// 回桌：页面在宿主 iframe 里，改 hash 只改自己这一层；整页导航最实在。
+// 嵌在牌桌浮层里就发消息让父层收掉——整页跳走会把全屏丢掉。
+document.getElementById('backTableLink').addEventListener('click', function (e) {
+  e.preventDefault();
+  if (window.parent && window.parent !== window) {
+    try { window.parent.postMessage({ type: 'wd-close-settings' }, location.origin); return; } catch (err) {}
+  }
+  location.href = BASE + 'table';
+});
+// 设置 ⇄ 试画：两个地址，同一个文件。
+(function () {
+  var onlyTry = document.body.classList.contains('only-try');
+  var link = document.getElementById('viewSwitch');
+  if (onlyTry) {
+    var h1 = document.querySelector('header h1');
+    if (h1) h1.textContent = '试画';
+    link.textContent = '设置';
+  }
+  link.addEventListener('click', function (e) {
+    e.preventDefault();
+    var target = onlyTry ? BASE + 'settings' : BASE + 'try';
+    if (window.parent && window.parent !== window) {
+      try { window.parent.postMessage({ type: 'wd-open-settings', src: target }, location.origin); return; } catch (err) {}
+    }
+    location.href = target;
+  });
+})();
+})();
+</script>
+<script>
+// 相册：按剧本分组，按对局展开；勾选后删图，只动杠 art/ 里的 png。
+(function () {
+  'use strict';
+  const GAME_ID = (() => {
+    const m = location.pathname.match(/^\/plugins\/games\/([^/]+)\//);
+    return m ? m[1] : 'duo-rpg';
+  })();
+  const BASE = '/plugins/games/' + GAME_ID + '/';
+  var SHOT = { portrait: '人像', group: '多人', duo: '多人', scene: '场景', closeup: '特写' };
+  var FRAME = { upper: '半身', full: '全身', cowboy: '七分身', free: '其它' };
+  var PARTY = { solo: '单人', two: '双人', three: '三人', all: '其它' };
+  var NPC = {
+    marta_innkeeper: '玛塔', sera_stranger: '瑟拉', tobias_blacksmith: '托比亚斯',
+    elder_morris: '莫里斯', captain_aldric: '奥德里克', xiaoyou: '小幽', kan: '勘'
+  };
+  var picked = new Set();
+  var data = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function note(el, text, cls) { el.className = 'hint' + (cls ? ' ' + cls : ''); el.textContent = text || ''; }
+  function mb(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function url(rel) { return BASE + 'art/raw.png?p=' + encodeURIComponent(rel); }
+
+  function cap(shot) {
+    var bits = ['第 ' + shot.round + ' 轮', SHOT[shot.kind] || shot.kind];
+    // 多人里的人数（单人/双人/三人/其它）比“多人”两个字有用。
+    if ((shot.kind === 'group' || shot.kind === 'duo') && PARTY[shot.party] && shot.party !== 'two') {
+      bits[1] = PARTY[shot.party];
+    }
+    if (shot.who) {
+      var cast = String(shot.who).split('+').map(function (k) { return NPC[k] || k; }).join(' + ');
+      if (cast) bits.push(cast);
+    }
+    if (shot.kind === 'portrait' && FRAME[shot.frame] && FRAME[shot.frame] !== '半身') bits.push(FRAME[shot.frame]);
+    return bits.filter(Boolean).join(' · ');
+  }
+
+  function refreshBar() {
+    var n = picked.size;
+    var btn = $('albumDel');
+    btn.textContent = n ? '删掉选中的（' + n + '）' : '删掉选中的';
+    btn.disabled = n === 0;
+  }
+
+  function render() {
+    var box = $('album');
+    box.innerHTML = '';
+    if (!data || !data.groups.length) {
+      box.innerHTML = '<div class="hint">还没有画过图。</div>';
+      $('albumStat').textContent = '空';
+      refreshBar();
+      return;
+    }
+    var total = 0;
+    data.groups.forEach(function (group) {
+      total += group.count;
+      var sec = document.createElement('div');
+      sec.className = 'al-group';
+      var h = document.createElement('h3');
+      h.innerHTML = esc(group.label) + '<span class="n">· ' + group.count + ' 张 · ' + mb(group.bytes) + '</span>';
+      sec.appendChild(h);
+
+      group.matches.forEach(function (m) {
+        var head = document.createElement('div');
+        head.className = 'al-match';
+        head.innerHTML = esc(m.folder) + ' ／ ' + m.shots.length + ' 张 · ' + mb(m.bytes) + (m.live ? '<span class="live">正在玩</span>' : '') + (m.finished ? '' : (m.live ? '' : '<span class="live">未收局</span>'));
+        sec.appendChild(head);
+
+        var grid = document.createElement('div');
+        grid.className = 'al-grid';
+        m.shots.forEach(function (shot) {
+          var tile = document.createElement('div');
+          tile.className = 'al-tile' + (m.live ? ' lock' : '') + (picked.has(shot.relPath) ? ' on' : '');
+          tile.setAttribute('data-rel', shot.relPath);
+          var img = document.createElement('img');
+          img.loading = 'lazy';
+          img.src = url(shot.relPath);
+          img.alt = cap(shot);
+          var tick = document.createElement('span');
+          tick.className = 'box';
+          var c = document.createElement('div');
+          c.className = 'cap';
+          c.textContent = cap(shot);
+          tile.appendChild(img); tile.appendChild(tick); tile.appendChild(c);
+          if (m.live) {
+            tile.title = '这一局还在玩，收局后能删';
+          } else {
+            tile.addEventListener('click', function () {
+              if (picked.has(shot.relPath)) { picked.delete(shot.relPath); tile.classList.remove('on'); }
+              else { picked.add(shot.relPath); tile.classList.add('on'); }
+              refreshBar();
+            });
+          }
+          grid.appendChild(tile);
+        });
+        sec.appendChild(grid);
+      });
+      box.appendChild(sec);
+    });
+    $('albumStat').textContent = total + ' 张';
+    refreshBar();
+  }
+
+  function load() {
+    note($('albumState'), '读取中…');
+    fetch(BASE + 'art/album', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
+      .then(function (d) { data = d; render(); note($('albumState'), ''); })
+      .catch(function (e) { note($('albumState'), '读不到：' + e.message, 'bad'); });
+  }
+
+  $('albumSelAll').addEventListener('click', function () {
+    if (!data) return;
+    var all = [];
+    data.groups.forEach(function (g) { g.matches.forEach(function (m) { if (!m.live) m.shots.forEach(function (s) { all.push(s.relPath); }); }); });
+    var full = all.length > 0 && all.every(function (r) { return picked.has(r); });
+    picked = new Set(full ? [] : all);
+    render();
+  });
+
+  $('albumDel').addEventListener('click', function () {
+    var paths = Array.from(picked);
+    if (!paths.length) return;
+    if (!confirm('删掉 ' + paths.length + ' 张图？只删图片，存档不动。')) return;
+    var btn = $('albumDel');
+    btn.disabled = true;
+    note($('albumState'), '删着…');
+    fetch(BASE + 'art/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: paths }) })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
+      .then(function (d) {
+        picked = new Set();
+        var refused = (d.refused || []).length;
+        note($('albumState'), '删了 ' + d.deleted.length + ' 张' + (refused ? '，' + refused + ' 张没删成' : ''), refused ? 'bad' : 'ok');
+        load();
+      })
+      .catch(function (e) { btn.disabled = false; note($('albumState'), '删失败：' + e.message, 'bad'); });
+  });
+
+  load();
+})();
+</script>
+<script>
+(function(){
+  const GAME_ID = (() => {
+    const m = location.pathname.match(/\/plugins\/games\/([^/]+)\//);
+    return m ? m[1] : 'duo-rpg';
+  })();
+  const BASE = '/plugins/games/' + GAME_ID + '/';
+  const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const write = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+  // —— 页签：开桌 / 画面 / 体验 ——
+  const tabs = document.getElementById('tabs');
+  const main = document.querySelector('main');
+  const saveBar = document.querySelector('.pane-left .actions');
+  function showTab(name, remember) {
+    // 独立试画页（body.only-try）没有左栏，页签不参与显隐，否则试画会被藏掉。
+    if (document.body.classList.contains('only-try')) return;
+    if (!['art','gm','exp'].includes(name)) name = 'art';
+    for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === name);
+    for (const sec of document.querySelectorAll('section.sec[data-tab]')) {
+      sec.classList.toggle('hidden', sec.dataset.tab !== name);
+    }
+    if (saveBar) saveBar.classList.toggle('hidden', name !== 'art');
+    main.classList.toggle('single', name !== 'art');
+    if (remember) write('wd-set-tab', name);
+  }
+  for (const b of tabs.querySelectorAll('button')) {
+    b.addEventListener('click', () => showTab(b.dataset.tab, true));
+  }
+  const wanted = new URLSearchParams(location.search).get('tab');
+  const wantTab = wanted || read('wd-set-tab');
+  showTab(wantTab === 'play' ? 'art' : (wantTab || 'art'), false);
+
+  // —— 嗓子 ——
+  const ttsLine = document.getElementById('ttsLine');
+  const ttsChat = document.getElementById('ttsChat');
+  const ttsPick = document.getElementById('ttsProvider');
+  const ttsNote = document.getElementById('ttsNote');
+  const ttsState = document.getElementById('ttsState');
+  ttsLine.checked = read('wd-tts') === '1';
+  ttsChat.checked = read('wd-tts-chat') === '1';
+  ttsLine.addEventListener('change', () => write('wd-tts', ttsLine.checked ? '1' : '0'));
+  ttsChat.addEventListener('change', () => write('wd-tts-chat', ttsChat.checked ? '1' : '0'));
+  ttsPick.addEventListener('change', () => write('wd-tts-provider', ttsPick.value));
+
+  function browserSay(text) {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN';
+      speechSynthesis.speak(u);
+    } catch {}
+  }
+  let chain = Promise.resolve();
+  function speak(text) {
+    const line = String(text || '').slice(0, 400);
+    const provider = ttsPick.value;
+    chain = chain.then(async () => {
+      if (provider === 'browser') { browserSay(line); return; }
+      const res = await fetch(BASE + 'voice/say', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, text: line }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) throw Error(data?.error || ('HTTP ' + res.status));
+      if (data?.kind === 'browser') { browserSay(line); return; }
+      if (data?.url) { await new window.Audio(data.url).play(); return; }
+      throw Error('这条嗓子没有回音频');
+    });
+    return chain;
+  }
+
+  fetch(BASE + 'voice/providers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(r => r.json())
+    .then(data => {
+      const list = data?.providers ?? [];
+      if (!list.length) throw Error('这台机器一条嗓子都没有');
+      ttsPick.innerHTML = '';
+      for (const item of list) {
+        const opt = new Option(item.name || item.id, item.id);
+        opt.disabled = item.status !== 'ready';
+        if (item.status !== 'ready' && item.note) opt.textContent += '（' + item.note + '）';
+        ttsPick.add(opt);
+      }
+      const saved = read('wd-tts-provider');
+      const usable = list.filter(i => i.status === 'ready');
+      const pick = usable.find(i => i.id === saved) || usable.find(i => i.id === data?.default) || usable[0];
+      if (pick) { ttsPick.value = pick.id; write('wd-tts-provider', pick.id); }
+      const note = usable.find(i => i.id === ttsPick.value)?.note;
+      if (note) ttsNote.textContent = note;
+    })
+    .catch(error => { ttsState.textContent = '取不到嗓子：' + (error?.message || error); });
+
+  document.getElementById('ttsTry').addEventListener('click', async () => {
+    ttsState.textContent = '正在念…';
+    try {
+      await speak('嗓子通了。这一句是照着选中的那条念的。');
+      ttsState.textContent = '念完了。';
+    } catch (error) {
+      ttsState.textContent = '没念出来：' + (error?.message || error);
+    }
+  });
+
+  // —— 正文长度 ——
+  const minInput = document.getElementById('sceneMin');
+  const maxInput = document.getElementById('sceneMax');
+  const lenHint = document.getElementById('sceneLenHint');
+  const lenSave = document.getElementById('sceneLenSave');
+  fetch(BASE + 'settings/gm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(r => r.json())
+    .then(data => {
+      if (!data?.ok) throw Error(data?.error || '读不到');
+      if (Number.isFinite(Number(data.sceneMin))) minInput.value = String(data.sceneMin);
+      if (Number.isFinite(Number(data.sceneMax))) maxInput.value = String(data.sceneMax);
+      lenHint.textContent = '现在 ' + minInput.value + ' 到 ' + maxInput.value + ' 字。';
+    })
+    .catch(error => { lenHint.textContent = '读不到正文长度：' + (error?.message || error); });
+  lenSave.addEventListener('click', async () => {
+    lenSave.disabled = true;
+    lenHint.textContent = '保存中…';
+    try {
+      const res = await fetch(BASE + 'settings/gm', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sceneMin: Number(minInput.value), sceneMax: Number(maxInput.value) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data?.ok) throw Error(data?.error || ('HTTP ' + res.status));
+      if (Number.isFinite(Number(data.sceneMin))) minInput.value = String(data.sceneMin);
+      if (Number.isFinite(Number(data.sceneMax))) maxInput.value = String(data.sceneMax);
+      lenHint.textContent = '存好了，现在 ' + minInput.value + ' 到 ' + maxInput.value + ' 字，下一回合生效。';
+    } catch (error) {
+      lenHint.textContent = '没存上：' + (error?.message || error);
+    } finally {
+      lenSave.disabled = false;
+    }
+  });
+
+  // —— 裁判：越界尺度 / 内容尺度 / 模型 / 人格 ——
+  const dRange = document.getElementById('detailRange');
+  const dName = document.getElementById('detailName');
+  const dBlurb = document.getElementById('detailBlurb');
+  const dState = document.getElementById('detailState');
+  const cSel = document.getElementById('contentSel');
+  const cBlurb = document.getElementById('contentBlurb');
+  const cState = document.getElementById('contentState');
+  const mGm = document.getElementById('gmModel');
+  const mArt = document.getElementById('artModel');
+  const mHint = document.getElementById('modelHint');
+  const mState = document.getElementById('modelState');
+  let dLevels = [
+    { level: 0, name: '只写世界', blurb: '只写环境和 NPC，碰都不碰玩家。' },
+    { level: 1, name: '默认', blurb: '能写动作的后果，不写他们说的话和决定。' },
+    { level: 2, name: '放开', blurb: '能补一点顺手的动作，话和决定还是他们的。' },
+    { level: 3, name: '全权', blurb: '场面写成小说；替他们说话、替他们决定仍是死线。' },
+  ];
+  let cLevels = [
+    { level: 0, name: '规矩', blurb: '照常写世界，不主动往亲密和血污上推。' },
+    { level: 1, name: '放开', blurb: '身体、伤口、亲密可以写细，不回避、不转场糊过去。' },
+    { level: 2, name: '尽写', blurb: '角色扮演里的情欲与床笫照实写，要细节、要过程。' },
+  ];
+  function paintD(level) {
+    const v = Number(level);
+    const item = dLevels.find(e => Number(e.level) === v) || dLevels[1];
+    dRange.value = String(item.level);
+    dName.textContent = item.level + ' · ' + item.name;
+    dBlurb.textContent = item.blurb || '';
+  }
+  dRange.addEventListener('input', () => paintD(dRange.value));
+  paintD(1);
+  function paintC(level) {
+    const v = Number(level);
+    const item = cLevels.find(e => Number(e.level) === v) || cLevels[0];
+    cSel.value = String(item.level);
+    cBlurb.textContent = item.blurb || '';
+  }
+  cSel.addEventListener('change', () => paintC(cSel.value));
+
+  function fillModel(sel, current, fallbackId, models) {
+    const labelOf = id => { const hit = models.find(i => i && i.id === id); return hit ? hit.name : id; };
+    sel.innerHTML = '';
+    sel.add(new Option('（默认）' + (labelOf(fallbackId) || '—'), ''));
+    for (const item of models) {
+      const text = item.name === item.model ? item.name : item.name + '（' + item.model + '）';
+      const opt = new Option(text, item.id);
+      opt.title = (item.providerName || item.provider || '') + ' · ' + item.id;
+      sel.add(opt);
+    }
+    sel.value = current || '';
+    if (sel.value !== (current || '')) sel.value = '';
+  }
+
+  fetch(BASE + 'settings/gm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(r => r.json())
+    .then(data => {
+      if (!data?.ok) throw Error(data?.error || '读不到');
+      if (Array.isArray(data.levels) && data.levels.length) dLevels = data.levels;
+      if (Array.isArray(data.contentLevels) && data.contentLevels.length) {
+        cLevels = data.contentLevels.map(e => ({ level: Number(e.level), name: e.name, blurb: e.blurb }));
+      }
+      cSel.innerHTML = '';
+      for (const item of cLevels) cSel.add(new Option(item.name, String(item.level)));
+      paintD(Number(data.detail));
+      paintC(Number(data.content) || 0);
+      dState.textContent = '现在是 ' + (data.name || data.detail) + ' 档。';
+      cState.textContent = '现在是「' + (data.contentName || '规矩') + '」。';
+      const models = Array.isArray(data.models) ? data.models : [];
+      const fallback = data.defaultModel || (models[0] && models[0].id) || '';
+      fillModel(mGm, data.model || '', fallback, models);
+      fillModel(mArt, data.artModel || '', data.model || fallback, models);
+      mHint.textContent = models.length
+        ? '宿主「模型服务」里 ' + models.length + ' 个聊天模型，只能从这里挑；「（默认）」跟着宿主的默认绑定走。'
+        : '宿主的模型服务里没有聊天模型，先去开一个。';
+    })
+    .catch(error => {
+      dState.textContent = '读不到档位：' + (error?.message || error);
+      mHint.textContent = '读不到模型：' + (error?.message || error);
+    });
+
+  async function saveGm(payload, stateEl, doneText) {
+    stateEl.textContent = '保存中…';
+    try {
+      const res = await fetch(BASE + 'settings/gm', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data?.ok) throw Error(data?.error || ('HTTP ' + res.status));
+      stateEl.textContent = doneText(data);
+      return data;
+    } catch (error) {
+      stateEl.textContent = '没存上：' + (error?.message || error);
+      return null;
+    }
+  }
+  document.getElementById('detailSave').addEventListener('click', async () => {
+    const data = await saveGm({ detail: Number(dRange.value) }, dState, d => '存好了：' + (d.name || d.detail) + ' 档，' + (d.note || '下一局生效') + '。');
+    if (data) paintD(Number(data.detail));
+  });
+  document.getElementById('contentSave').addEventListener('click', async () => {
+    const data = await saveGm({ content: Number(cSel.value) }, cState, d => '存好了：「' + (d.contentName || '') + '」，' + (d.note || '下一局生效') + '。');
+    if (data) paintC(Number(data.content) || 0);
+  });
+  document.getElementById('modelSave').addEventListener('click', async () => {
+    await saveGm({ model: mGm.value, artModel: mArt.value }, mState, () => '存好了，下一回合生效。');
+  });
+
+  const pText = document.getElementById('personaText');
+  const pState = document.getElementById('personaState');
+  const pSave = document.getElementById('personaSave');
+  const pReset = document.getElementById('personaReset');
+  const pBtns = { gm: document.getElementById('pkind-gm'), art: document.getElementById('pkind-art') };
+  const pCache = { gm: null, art: null };
+  let pKind = 'gm';
+  function paintPKind() {
+    for (const [k, btn] of Object.entries(pBtns)) btn.classList.toggle('on', k === pKind);
+    const got = pCache[pKind];
+    pText.value = got ? got.text : '';
+    pText.placeholder = got ? '' : '正在读人格设定…';
+    pSave.disabled = !got;
+    pReset.disabled = !(got && got.defaultText);
+    pState.textContent = got ? (got.isDefault ? '现在是内置那份。' : '现在是改过的那份。') : '';
+  }
+  async function loadPersona(kind) {
+    pCache[kind] = null;
+    paintPKind();
+    try {
+      const res = await fetch(BASE + 'settings/persona', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }),
+      });
+      const data = await res.json();
+      if (!data?.ok) throw Error(data?.error || '读不到');
+      pCache[kind] = { text: String(data.text ?? ''), defaultText: String(data.defaultText ?? ''), isDefault: !!data.isDefault };
+    } catch (error) {
+      pState.textContent = '读不到人格设定：' + (error?.message || error);
+    }
+    if (kind === pKind) paintPKind();
+  }
+  for (const [k, btn] of Object.entries(pBtns)) {
+    btn.addEventListener('click', () => { if (k !== pKind) { pKind = k; paintPKind(); if (!pCache[k]) loadPersona(k); } });
+  }
+  pSave.addEventListener('click', async () => {
+    const text = pText.value.trim();
+    if (text.length < 40) { pState.textContent = '至少 40 字，太短它会不知道自己该干什么。'; return; }
+    pSave.disabled = true;
+    pState.textContent = '保存中…';
+    try {
+      const res = await fetch(BASE + 'settings/persona', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: pKind, text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data?.ok) throw Error(data?.error || ('HTTP ' + res.status));
+      if (pCache[pKind]) { pCache[pKind].text = text; pCache[pKind].isDefault = false; }
+      pState.textContent = '存好了（' + data.bytes + ' 字节），' + (data.note || '下一回合生效') + '。';
+    } catch (error) {
+      pState.textContent = '没存上：' + (error?.message || error);
+    }
+    pSave.disabled = false;
+  });
+  pReset.addEventListener('click', () => {
+    const got = pCache[pKind];
+    if (!got?.defaultText) return;
+    pText.value = got.defaultText;
+    pState.textContent = '已经填回内置那份，点「保存」才真的换。';
+  });
+  loadPersona('gm');
+})();
+</script>
+</body>
+</html>

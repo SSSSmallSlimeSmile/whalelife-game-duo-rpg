@@ -1,0 +1,133 @@
+// Copyright (c) 2026 iinukami and contributors.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
+
+const root = new URL('../worlds/', import.meta.url);
+const worldKey = /^[a-z][a-z0-9_]{2,23}$/;
+const directions = new Set(['north', 'south', 'east', 'west', 'up', 'down']);
+
+export function defaultWorldId() {
+  return 'village';
+}
+
+export function worldDirectory(id) {
+  if (typeof id !== 'string' || !worldKey.test(id)) throw Error('世界编号不合法');
+  return new URL(id + '/', root);
+}
+
+function readJson(dir, file) {
+  return JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
+}
+
+function manifest(id) {
+  const meta = readJson(worldDirectory(id), 'world.json');
+  if (meta?.schema !== 1 || meta.id !== id) throw Error('世界包版本或编号不匹配：' + id);
+  if (typeof meta.title !== 'string' || !meta.title.trim()) throw Error('世界包缺少标题：' + id);
+  return meta;
+}
+
+// 只扫入口。临时目录和缺入口的文件夹不参与枚举。
+export function listWorlds() {
+  const worlds = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !worldKey.test(entry.name)) continue;
+    try {
+      const { id, title, summary } = manifest(entry.name);
+      worlds.push({ id, title, summary });
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.warn('跳过无效的世界包入口', entry.name, err.message);
+    }
+  }
+  return worlds;
+}
+
+// 删一个世界包：只删「以后还能开的那份」。快照把世界冻在 state 里，老局照样能翻。
+export function deleteWorld(id) {
+  const dir = worldDirectory(id);
+  const alive = listWorlds();
+  if (!alive.some(item => item.id === id)) throw Error('没有这个世界包：' + id);
+  if (alive.length <= 1) throw Error('只剩这一个世界了，删了就没得玩。');
+  const { title } = manifest(id);
+  rmSync(dir, { recursive: true, force: true });
+  return { id, title, rest: alive.filter(item => item.id !== id).map(item => item.id) };
+}
+
+function record(value, field) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('世界包字段格式不对：' + field);
+  return value;
+}
+
+export function loadWorld(id) {
+  const dir = worldDirectory(id);
+  const meta = manifest(id);
+  const { startingRoom, attireEra, seeds } = meta;
+  const map = record(readJson(dir, 'map.json').rooms, 'rooms');
+  const cast = record(readJson(dir, 'npcs.json'), 'npcs');
+  const scripts = record(readJson(dir, 'scenarios.json'), 'scenarios');
+  if (typeof startingRoom !== 'string' || !Object.hasOwn(map, startingRoom)) throw Error('起始屋不存在：' + startingRoom);
+  if (typeof attireEra !== 'string' || !attireEra.trim()) throw Error('这个世界包不完整，缺 attireEra');
+  if (!Object.keys(cast).length) throw Error('这个世界包不完整，缺 npcs');
+  if (!seeds?.human || !seeds?.whale) throw Error('这个世界包不完整，缺 seeds');
+
+  const npcs = {}, looks = {};
+  for (const [key, card] of Object.entries(cast)) {
+    const { legacyId = key, name, home, defaultSpot, desc, tone, look } = card;
+    if (Object.hasOwn(map, key) || Object.hasOwn(map, legacyId)) throw Error('人物 id 与房间 id 撞名：' + key);
+    if (typeof legacyId !== 'string' || !/^[a-z][a-z0-9_]*$/.test(legacyId) || Object.hasOwn(npcs, legacyId)) {
+      throw Error('人物编号无效或重复：' + key);
+    }
+    if (typeof home?.room !== 'string' || !Object.hasOwn(map, home.room)) throw Error('人物所在房间不存在：' + key);
+    const npc = { name, room: home.room };
+    const spot = home.spot ?? defaultSpot;
+    if (spot != null) {
+      if (!map[home.room].spots?.some(s => s.id === spot)) throw Error('人物所在分区不存在：' + key);
+      npc.spot = spot;
+    }
+    npcs[legacyId] = { ...npc, desc, tone };
+    looks[legacyId] = { look };
+  }
+
+  // 盘面房间沿用原形状，画面描述只进画风快照，不发给裁判或地图。
+  const roomArt = Object.create(null);
+  const rooms = Object.fromEntries(Object.entries(map).map(([key, source]) => {
+    const { art = [], light = '', ...room } = source;
+    room.exits ??= {};
+    for (const [direction, target] of Object.entries(record(room.exits, key + '.exits'))) {
+      if (!directions.has(direction) || typeof target !== 'string' || !Object.hasOwn(map, target)) {
+        throw Error('房间出口无效：' + key + '.' + direction + ' → ' + target);
+      }
+    }
+    for (const spot of room.spots ?? []) {
+      spot.name = spot.name.replace(/\{(\w+)\}/g, (_, ref) => {
+        const person = Object.hasOwn(cast, ref) ? cast[ref] : seeds[ref];
+        if (!person?.name) throw Error('分区名称引用了未知人物：' + ref);
+        return person.name;
+      });
+    }
+    roomArt[key] = { art, light };
+    return [key, room];
+  }));
+  const scenarios = Object.fromEntries(Object.entries(scripts).map(([key, data]) => [key, { ...data, id: key }]));
+  // 世界包不必为漫游档多写一份：没有就按这个包自己的摘要和起点补一份。
+  if (!Object.hasOwn(scenarios, 'unlimited')) {
+    const summary = typeof meta.summary === 'string' ? meta.summary.trim() : '';
+    scenarios.unlimited = {
+      id: 'unlimited',
+      title: '漫游 · ' + meta.title,
+      hook: [summary, '这一局没有案子，也没有要赶的活。可以随便走、随便聊，看看这个地方长什么样。'].filter(Boolean).join('\n'),
+      details: '这一档不设收束，也不判成败。照着玩家走，别催，别自己造一个案子出来收尾，也别把「任务完成」这类话写进场面。',
+      opening: '',
+      startingRoom: '',
+      quests: [],
+      rewards: [],
+      ends: [],
+      synthesized: true,
+    };
+  }
+  return { ...meta, rooms, npcs, scenarios, worldArt: { attireEra, npcs: looks, rooms: roomArt } };
+}
+
+// 兼容层和缺字段的历史存档共用这一份模板；每张桌各自持有副本。
+export const defaultWorld = loadWorld(defaultWorldId());
+

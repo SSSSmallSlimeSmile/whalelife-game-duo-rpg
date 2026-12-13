@@ -1,0 +1,62 @@
+{
+  "marta": {
+    "legacyId": "marta_innkeeper",
+    "name": "玛塔",
+    "home": {
+      "map": "village",
+      "room": "tavern"
+    },
+    "desc": "五十来岁的胖女人，围裙上沾着面，眼睛什么都看在眼里。",
+    "tone": "热络，但精。谁的事她都知道一点。",
+    "defaultSpot": "bar",
+    "look": "woman in her fifties, plump, grey-streaked bun, flour-stained apron, shrewd eyes"
+  },
+  "sera": {
+    "legacyId": "sera_stranger",
+    "name": "瑟拉",
+    "home": {
+      "map": "village",
+      "room": "tavern"
+    },
+    "desc": "披斗篷的旅人，坐在最暗的角落，付的是外乡钱。",
+    "tone": "闪避，看得多说得少，像在等什么。",
+    "defaultSpot": "corner",
+    "look": "hooded traveller, face half in shadow, worn cloak, foreign silver clasp"
+  },
+  "tobias": {
+    "legacyId": "tobias_blacksmith",
+    "name": "托比亚斯",
+    "home": {
+      "map": "village",
+      "room": "blacksmith"
+    },
+    "desc": "胳膊粗得吓人，手上全是烫疤，一天到晚话不多。",
+    "tone": "闷，硬气，偷偷给村里孩子做玩具。",
+    "defaultSpot": null,
+    "look": "huge burly blacksmith, soot-black arms, burn scars on both hands, leather apron"
+  },
+  "morris": {
+    "legacyId": "elder_morris",
+    "name": "莫里斯长老",
+    "home": {
+      "map": "village",
+      "room": "temple"
+    },
+    "desc": "背驼了，拄一根弯橡木杖，记性好得像刀口。",
+    "tone": "耐心，爱讲长故事，担心村子的将来。",
+    "defaultSpot": null,
+    "look": "stooped old elder, long white beard, gnarled oak staff, patched wool robe"
+  },
+  "aldric": {
+    "legacyId": "captain_aldric",
+    "name": "奥德里克队长",
+    "home": {
+      "map": "village",
+      "room": "village_gate"
+    },
+    "desc": "退伍兵，左腿有点跛，还戴着旧军团的徽章。全村守卫共四个人。",
+    "tone": "照规矩办事，旧仗压在心上，把职责看得重。",
+    "defaultSpot": null,
+    "look": "weathered ex-soldier, short cropped grey hair, old legion badge, limp, chainmail under tabard"
+  }
+}

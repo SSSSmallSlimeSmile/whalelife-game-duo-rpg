@@ -1,0 +1,12 @@
+{
+  "scenario": "wolf_attacks",
+  "vectorRecall": true,
+  "tableHint": true,
+  "carryLegacy": false,
+  "startRoom": "tavern",
+  "tone": "",
+  "clock": {
+    "phase": "夜",
+    "weather": "雨"
+  }
+}

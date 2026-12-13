@@ -1,0 +1,1858 @@
+// Copyright (c) 2026 iinukami and contributors.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+// 双人跑团：两人一桌的合作跑团。
+// 席位：0 号真人席、1 号 AI 席。名字由门厅定，不写死。
+// 一轮 = 真人一步 + 鲸席一步，两步都交完，裁判（外部模型）才写这一轮的场面。
+import { randomBytes, randomInt } from 'node:crypto';
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom, playerSeeds, opening, scenarioOf } from './world.mjs';
+import { recall, indexMemories } from './recall.mjs';
+import { defaultWorld, defaultWorldId, loadWorld } from './worlds.mjs';
+import { normalizeVisuals } from './visuals.mjs';
+import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf } from './gm.mjs';
+
+import { takeStage } from './stage.mjs';
+import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
+import { getScenario } from './scenarios.mjs';
+
+const schema = 'duo-rpg/table-v1';
+
+// 开桌设置：剧本、起始房间、基调、开场时辰天气、向量召回。落 game-settings.json，新局生效。
+const GAME_SETTINGS = new URL('../game-settings.json', import.meta.url);
+
+export const TONE_LINES = {
+  light: '轻快：场面松一点，话多、玩笑多，别把每件小事都写成凶案。',
+  grim: '阴冷：湿、冷、暗，人人都在防着什么，别给太多暖。',
+  mystery: '悬疑：多留线索和一句没说出口的话，少给答案。',
+  warm: '温情：多写人与人的照应，冲突别往死里逼。',
+};
+
+const CLOCK_PHASES = ['清晨', '上午', '正午', '下午', '黄昏', '入夜', '夜', '深夜'];
+
+export function readGameConfig() {
+  try { return JSON.parse(readFileSync(GAME_SETTINGS, 'utf8')) ?? {}; }
+  catch { return {}; }
+}
+
+export function configuredWorldId(raw = readGameConfig()) {
+  return raw.world ?? defaultWorldId();
+}
+
+export function readGameSettings(preserveStart = false, raw = readGameConfig(), pack = loadWorld(configuredWorldId(raw))) {
+  const tone = Object.hasOwn(TONE_LINES, raw.tone) ? raw.tone : '';
+  const chosen = Object.hasOwn(pack.rooms, raw.startRoom) ? raw.startRoom : null;
+  const scenarioId = typeof raw.scenario === 'string' && raw.scenario ? raw.scenario
+    : Object.hasOwn(pack.scenarios, scenario.id) ? scenario.id : Object.keys(pack.scenarios)[0] ?? '';
+  const fallback = pack.scenarios[scenarioId]?.startingRoom || pack.startingRoom;
+  const phase = CLOCK_PHASES.includes(raw.clock?.phase) ? raw.clock.phase : '夜';
+  const weather = typeof raw.clock?.weather === 'string' && /^\p{Script=Han}{1,6}$/u.test(raw.clock.weather.trim())
+    ? raw.clock.weather.trim()
+    : '雨';
+  return {
+    world: pack.id, scenario: scenarioId,
+    vectorRecall: raw.vectorRecall !== false,
+    tableHint: raw.tableHint !== false,
+    carryLegacy: raw.carryLegacy === true,
+    startRoom: chosen ?? (preserveStart ? 'followScenario' : fallback),
+    tone,
+    clock: { day: 1, phase, weather },
+  };
+}
+const TURN_LOG = 'K:\\WhaleLife\\whalelife\\rpg\\table\\duo-rpg-log.md';
+
+// games 跨进程传递的是快照。出图请求只带 artKey，按同一个键保留本局的画面资料。
+const artLedgers = new Map();
+
+function bindArt(state) {
+  const key = state.artKey ?? 'legacy-' + state.seed;
+  const ledger = artLedgers.get(key)?.ledger ?? structuredClone(state.artByRound ?? {});
+  artLedgers.delete(key);
+  artLedgers.set(key, { ledger, world: worldOf(state) });
+  if (artLedgers.size > 128) artLedgers.delete(artLedgers.keys().next().value);
+  return { artKey: key, artByRound: ledger };
+}
+
+export function artWorld(key) {
+  return artLedgers.get(key)?.world;
+}
+
+export function recordArt(key, round, kind, who, file) {
+  const ledger = artLedgers.get(key)?.ledger;
+  if (!ledger || typeof ledger !== 'object' || !Object.isExtensible(ledger)) return;
+  const list = ledger[round] ??= [];
+  if (!Array.isArray(list) || !Object.isExtensible(list)) return;
+  if (!list.some(item => item?.file === file)) list.push({ kind, who, file });
+}
+
+// 本局的房间表：开局从世界数据复制一份，之后 GM 造的房间也合并进这里。
+// 存档里带着它，规则、地图、移动校验读的都是同一份，不会两套账。
+function roomsOf(state) {
+  if (!state) return BASE_ROOMS;
+  if (!state.rooms || typeof state.rooms !== 'object') state.rooms = structuredClone(BASE_ROOMS);
+  // 分区只认本局。老分区缺区域或坐标时，按本屋已有的名字、方位和空位补。
+  for (const room of Object.values(state.rooms)) {
+    if (!room || !Object.hasOwn(room, 'spots')) continue;
+    if (!Array.isArray(room.spots)) room.spots = [];
+    for (const spot of room.spots) spot.zone ||= guessZone(spot.name);
+    ensureXY(room.spots);
+  }
+  return state.rooms;
+}
+
+function npcsOf(state) {
+  if (!state.npcs || typeof state.npcs !== 'object') state.npcs = structuredClone(BASE_NPCS);
+  return state.npcs;
+}
+
+// 剧本散文里用 {human} {whale} {npc:id} {room:id} 指人和地方；裁判会照抄进场面，落盘前换成真名。
+function fillTokens(value, state) {
+  const text = typeof value === 'string' ? value : '';
+  if (!text || !text.includes('{')) return text;
+  const rooms = roomsOf(state);
+  const npcs = npcsOf(state);
+  const human = state?.players?.[0]?.name ?? '同伴';
+  const whale = state?.players?.[1]?.name ?? '同伴';
+  const resolve = (kind, key) => {
+    if (kind === 'human') return human;
+    if (kind === 'whale') return whale;
+    if (kind === 'player') return key === '1' ? whale : human;
+    if (kind === 'npc') {
+      // 先按 id 精确找；找不到再做唯一前缀匹配（世界包里 {npc:warden} 对 warden_lin 这种）
+      const exact = npcs?.[key];
+      if (exact) return exact.name ?? null;
+      const hits = Object.entries(npcs ?? {}).filter(([id, n]) =>
+        id.startsWith(key + '_') || id.endsWith('_' + key) || id.includes('_' + key + '_') ||
+        String(n?.name ?? '').toLowerCase() === key);
+      return hits.length === 1 ? (hits[0][1]?.name ?? null) : null;
+    }
+    if (kind === 'room') return rooms?.[key]?.name ?? null;
+    if (kind === 'spot') {
+      for (const room of Object.values(rooms ?? {})) {
+        for (const spot of room?.spots ?? []) if (spot?.id === key) return spot.name ?? null;
+      }
+    }
+    return null;
+  };
+  return text.replace(/\{\s*(human|whale|player|npc|room|spot)\s*:?\s*([a-zA-Z0-9_\-]*)\s*\}/g, (all, kind, key) => {
+    const hit = resolve(String(kind).toLowerCase(), String(key).toLowerCase());
+    return hit ?? all;
+  });
+}
+
+function fillGmTokens(gm, state) {
+  if (!gm || typeof gm !== 'object') return gm;
+  if (typeof gm.scene === 'string') gm.scene = fillTokens(gm.scene, state);
+  if (Array.isArray(gm.npcLines)) gm.npcLines = gm.npcLines.map(line => ({ ...line, line: fillTokens(line?.line, state) }));
+  if (typeof gm.ending === 'string') gm.ending = fillTokens(gm.ending, state);
+  if (typeof gm.recap === 'string') gm.recap = fillTokens(gm.recap, state);
+  return gm;
+}
+
+function readVisualCards() {
+  let raw;
+  try { raw = JSON.parse(readFileSync(new URL('../visuals.json', import.meta.url), 'utf8')); } catch {}
+  return normalizeVisuals(raw);
+}
+
+function snapshotWorldArt({ attireEra, npcs, rooms }) {
+  // 包内的房间表已经带有三段场景描述和光影，不再反解出图提示词。
+  return structuredClone({ attireEra, npcs, rooms });
+}
+
+// 旧档只在传入的内存快照上补缺项，已有的空名册也有效。
+export function worldOf(state = {}) {
+  state.worldId ??= worldId;
+  state.worldArt ??= snapshotWorldArt(defaultWorld.worldArt);
+  return { worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state) };
+}
+
+const ROOM_ID = /^[a-z][a-z0-9_]{1,23}$/;
+const DIRECTIONS = ['north', 'south', 'east', 'west', 'up', 'down'];
+const BACK_DIR = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+
+// 屋内分区：一间屋里的吧台、炉边、二楼几间房。只是布局，不改移动；
+// 人和 NPC 可以各自待在某一块，地图上看得见谁在哪。
+const SPOT_ID = /^[a-z][a-z0-9_-]{0,23}$/;
+
+// 屋里每一块落在九宫格哪一格。方位只是布局，不影响移动。
+const SPOT_DIR_ALIAS = {
+  north: 'n', n: 'n', 北: 'n', 北边: 'n', 北面: 'n', 北头: 'n', 上: 'n', 上头: 'n',
+  south: 's', s: 's', 南: 's', 南边: 's', 南面: 's', 南头: 's', 下: 's', 下头: 's',
+  east: 'e', e: 'e', 东: 'e', 东边: 'e', 东面: 'e', 东头: 'e', 右: 'e',
+  west: 'w', w: 'w', 西: 'w', 西边: 'w', 西面: 'w', 西头: 'w', 左: 'w',
+  northeast: 'ne', ne: 'ne', 东北: 'ne', 东北边: 'ne', 东北角: 'ne',
+  northwest: 'nw', nw: 'nw', 西北: 'nw', 西北边: 'nw', 西北角: 'nw',
+  southeast: 'se', se: 'se', 东南: 'se', 东南边: 'se', 东南角: 'se',
+  southwest: 'sw', sw: 'sw', 西南: 'sw', 西南边: 'sw', 西南角: 'sw',
+  center: 'c', middle: 'c', c: 'c', 中: 'c', 中间: 'c', 中央: 'c', 正中: 'c', 当中: 'c', 屋子中间: 'c',
+};
+
+function normDir(value) {
+  const key = String(value ?? '').trim().toLowerCase().replace(/[\s·・、,，。.「」]/g, '');
+  return SPOT_DIR_ALIAS[key] ?? '';
+}
+
+// 每一块在屋里的位置：x、y 都是 0~1 的小数，左上角是 (0,0)。
+// 生成时就定下来，前端只照着画，不再自己排格。
+const SPOT_DIR_XY = {
+  nw: [0.12, 0.14], n: [0.5, 0.1], ne: [0.88, 0.14],
+  w: [0.1, 0.5], c: [0.5, 0.5], e: [0.9, 0.5],
+  sw: [0.12, 0.86], s: [0.5, 0.9], se: [0.88, 0.86],
+};
+
+function normXY(value) {
+  const raw = String(value ?? '').trim().replace('%', '');
+  if (!raw) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  const r = n > 1 ? n / 100 : n;   // 写 50 就是 50%
+  return Math.min(1, Math.max(0, Math.round(r * 1000) / 1000));
+}
+
+// 太近就算挤在一起（单位是 0~1 的画布，0.14 大约是一个卡片宽）
+function crowded(spots, x, y, gap = 0.15) {
+  return (spots ?? []).some(s => typeof s.x === 'number' && typeof s.y === 'number' && Math.hypot(s.x - x, s.y - y) < gap);
+}
+
+// 没给坐标：先按方位，方位被占了就在格点上找离现有块最远的一处。
+function freeXY(spots, dir) {
+  const base = SPOT_DIR_XY[dir];
+  if (base && !crowded(spots, base[0], base[1])) return { x: base[0], y: base[1] };
+  let best = { x: 0.5, y: 0.5 };
+  let bestGap = -1;
+  for (let gy = 0; gy < 6; gy += 1) {
+    for (let gx = 0; gx < 6; gx += 1) {
+      const x = 0.1 + gx * 0.16;
+      const y = 0.12 + gy * 0.152;
+      const gap = (spots ?? []).reduce((min, s) => {
+        if (typeof s.x !== 'number' || typeof s.y !== 'number') return min;
+        return Math.min(min, Math.hypot(s.x - x, s.y - y));
+      }, 9);
+      if (gap > bestGap) { bestGap = gap; best = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }; }
+    }
+  }
+  return best;
+}
+
+// 老存档和老数据里没有坐标的，就地补上；有了就不动。
+function ensureXY(spots) {
+  const list = Array.isArray(spots) ? spots : [];
+  for (const spot of list) {
+    if (typeof spot.x === 'number' && typeof spot.y === 'number') continue;
+    const got = freeXY(list.filter(s => s !== spot), spot.dir);
+    spot.x = got.x;
+    spot.y = got.y;
+  }
+  return list;
+}
+
+// 区域：一间屋里再分「一楼 / 楼上 / 地窖」这几层，块一多就靠它把九宫格拆成几盘。
+function normZone(value) {
+  return String(value ?? '').trim().replace(/[\s·・、,，。.「」]/g, '').slice(0, 6);
+}
+
+// 没写区域就按名字猜：二楼·xxx → 楼上，地窖/楼下 → 地窖，其余一楼。
+function guessZone(name) {
+  const n = String(name ?? '');
+  if (/^(二楼|楼上)/.test(n)) return '楼上';
+  if (/^(地窖|楼下|地下)/.test(n)) return '地窖';
+  return '一楼';
+}
+
+// 同一区域最多十二块（九宫格 + 底下「还有」一行）。
+function zoneFull(spots, zone) {
+  return (spots ?? []).filter(s => (s.zone || guessZone(s.name)) === zone).length >= 12;
+}
+
+function normSpots(list, existing = []) {
+  const out = existing.map(s => ({
+    id: s.id, name: s.name, note: s.note ?? '', dir: normDir(s.dir),
+    zone: normZone(s.zone) || guessZone(s.name), x: s.x, y: s.y,
+  }));
+  for (const raw of (Array.isArray(list) ? list : []).slice(0, 8)) {
+    const name = String(raw?.name ?? raw ?? '').trim().slice(0, 14);
+    if (!name || out.some(s => s.name === name)) continue;
+    const want = String(raw?.id ?? '').trim().toLowerCase();
+    let id = SPOT_ID.test(want) ? want : '';
+    for (let n = out.length + 1; !id || out.some(s => s.id === id); n++) id = 's' + n;
+    const zone = normZone(raw?.zone) || guessZone(name);
+    if (zoneFull(out, zone)) continue;
+    const x = normXY(raw?.x), y = normXY(raw?.y);
+    const overlap = x !== null && y !== null && out.some(s => s.zone === zone && s.x === x && s.y === y);
+    out.push({
+      id, name, note: String(raw?.note ?? '').trim().slice(0, 60), dir: normDir(raw?.dir),
+      zone, x: overlap ? null : x, y: overlap ? null : y,
+    });
+  }
+  // 谁缺坐标，这一刻就地定下来：方位优先，挤了就让开。
+  ensureXY(out);
+  return out;
+}
+
+// 这间屋里每一块都有谁：两位玩家按 spot，NPC 按自己写在数据里的 spot。
+function spotsHere(state, room, roomId) {
+  const players = state?.players ?? [];
+  const people = Object.values(npcsOf(state)).filter(n => n.room === roomId);
+  return ensureXY(room?.spots).map(spot => ({
+    id: spot.id,
+    name: spot.name,
+    note: spot.note ?? '',
+    dir: spot.dir ?? '',
+    zone: spot.zone || guessZone(spot.name),
+    x: typeof spot.x === 'number' ? spot.x : null,
+    y: typeof spot.y === 'number' ? spot.y : null,
+    who: [
+      ...players.filter(p => p.room === roomId && p.spot === spot.id).map(p => p.name),
+      ...people.filter(n => n.spot === spot.id).map(n => n.name),
+    ],
+  }));
+}
+
+// 名字撞车：把标点和「二楼／楼上」这类前缀摘掉再比，里面套着也算同一块。
+// 走进一间屋时落在哪一块：名字里带门厅／门口／入口／前厅／楼梯口的那块，都没有就留空（null）。
+function entrySpot(state, roomId) {
+  const spots = roomsOf(state)[roomId]?.spots ?? [];
+  const hit = spots.find(spot => /门厅|门口|入口|前厅|楼梯口|大堂/.test(String(spot.name ?? '')));
+  return hit ? hit.id : null;
+}
+
+function sameSpot(a, b) {
+  const norm = s => String(s ?? '').replace(/[\s·・、,，。.「」『』"'“”‘’()（）]/g, '').replace(/^(二楼|楼上|楼下|一楼)/, '');
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
+}
+
+// GM 契约里的 layout：加一块、删一块、合并几块。跟玩家手写的「布局」同义。
+function applyLayout(state, incoming) {
+  const table = roomsOf(state);
+  const notes = [];
+  const atSpot = (spots, name) => (spots ?? []).findIndex(s => s.name === name || s.id === name || sameSpot(s.name, name));
+  for (const raw of (Array.isArray(incoming) ? incoming : []).slice(0, 6)) {
+    // 先验整项，避免把对象转成分区名，或在无效的合并、替换中先删掉旧块。
+    if (typeof raw?.room !== 'string') continue;
+    if ([raw.remove, raw.into, raw.zone, raw.note, raw.dir].some(v => v != null && typeof v !== 'string')) continue;
+    if (raw.merge != null && typeof raw.merge !== 'string' &&
+        !(Array.isArray(raw.merge) && raw.merge.every(name => typeof name === 'string'))) continue;
+    if (raw.add != null && typeof raw.add !== 'string' &&
+        !(Array.isArray(raw.add) && raw.add.every(item => typeof item === 'string' || typeof item?.name === 'string'))) continue;
+    const roomId = raw.room.trim().toLowerCase();
+    if (!Object.hasOwn(table, roomId)) continue;
+    const room = table[roomId];
+    const spots = room.spots ?? (room.spots = []);
+
+    // 合并：先删掉列出的旧块，再把结果落到 into 那一块（有就改备注，没有就加）。
+    const merge = raw?.merge;
+    if (merge) {
+      const names = (Array.isArray(merge) ? merge : [merge]).map(x => String(x ?? '').trim()).filter(Boolean);
+      const before = room.spots;
+      const spots = before.slice();
+      const gone = [];
+      for (const name of names) {
+        const i = atSpot(spots, name);
+        if (i >= 0) gone.push(spots.splice(i, 1)[0].name);
+        else notes.push(room.name + ' 里没有「' + name + '」这一块，没删成');
+      }
+      if (!gone.length || gone.length !== names.length) {
+        continue;
+      }
+      const into = String(raw?.into ?? '').trim().slice(0, 14);
+      const note = String(raw?.note ?? '').trim().slice(0, 60);
+      const intoZone = normZone(raw?.zone) || guessZone(into || names[0]);
+      if (into) {
+        const j = atSpot(spots, into);
+        if (j >= 0) {
+          if (note) spots[j].note = note;
+          notes.push(room.name + ' 并到「' + spots[j].name + '」：删掉 ' + (gone.join('、') || '无'));
+        } else if (zoneFull(spots, intoZone)) {
+          notes.push(room.name + ' 的「' + intoZone + '」已经 12 块，合并取消，旧块保留');
+          continue;
+        } else {
+          spots.push(normSpots([{ name: into, note, zone: intoZone }], spots).slice(spots.length)[0]);
+          notes.push(room.name + ' 并成一块「' + into + '」：删掉 ' + (gone.join('、') || '无'));
+        }
+      } else if (gone.length) {
+        notes.push(room.name + ' 去掉了一块：' + gone.join('、'));
+      }
+      room.spots = spots;
+      const target = into ? spots[atSpot(spots, into)] : null;
+      for (const p of state.players ?? []) {
+        if (p.room === roomId && before.some(s => s.id === p.spot && gone.includes(s.name))) p.spot = target?.id ?? null;
+      }
+      continue;
+    }
+
+    // 单独删；一项里 remove 和 add 同时给就先删后加。
+    const remove = String(raw?.remove ?? '').trim();
+    if (remove) {
+      const i = atSpot(spots, remove);
+      if (i >= 0) {
+        const [removed] = spots.splice(i, 1);
+        for (const p of state.players ?? []) if (p.room === roomId && p.spot === removed.id) p.spot = null;
+        notes.push(room.name + ' 去掉了一块：' + removed.name);
+      }
+      else notes.push(room.name + ' 里没有「' + remove + '」这一块，没删成');
+    }
+
+    const add = raw?.add;
+    const list = Array.isArray(add) ? add : add ? [{ ...raw, name: String(add) }] : [];
+    if (!list.length) continue;
+    const fullZone = list.map(item => normZone(item?.zone) || guessZone(String(item?.name ?? item))).find(z => zoneFull(spots, z));
+    if (fullZone) {
+      notes.push(room.name + ' 的「' + fullZone + '」已经 12 块，满了，「' + list.map(s => String(s?.name ?? s)).join('、') + '」没加成——要先删掉旧的');
+      continue;
+    }
+    const got = normSpots(list, spots).slice(spots.length).filter(s => !spots.some(old => sameSpot(old.name, s.name))).slice(0, 4);
+    if (got.length) {
+      spots.push(...got);
+      notes.push(room.name + ' 多了一块：' + got.map(s => s.name).join('、'));
+    }
+  }
+  return notes;
+}
+
+// 造房间只有这一道口：id 合法、不重名、出口只指向已知或同批新房。
+// GM 契约里的 newRooms 和玩家手写的「造房间」都走它。
+function mergeRooms(state, incoming) {
+  const table = roomsOf(state);
+  const list = [];
+  const notes = [];
+  for (const raw of (Array.isArray(incoming) ? incoming : []).slice(0, 6)) {
+    const id = String(raw?.id ?? '');
+    const name = String(raw?.name ?? '').trim().slice(0, 12);
+    if (!ROOM_ID.test(id) || !name || table[id] || Object.values(table).some(r => r.name === name)) continue;
+    if (list.some(r => r.id === id || r.name === name)) continue;
+    list.push({ ...raw, id, name });
+  }
+  for (const { id, name, ...raw } of list) {
+    const exits = {};
+    for (const [dir, to] of Object.entries(raw?.exits ?? {})) {
+      if (!DIRECTIONS.includes(dir)) continue;
+      const target = String(to ?? '').trim().toLowerCase();
+      if (target && target !== id && (Object.hasOwn(table, target) || list.some(item => item.id === target))) exits[dir] = target;
+    }
+    table[id] = {
+      name,
+      description: String(raw?.description ?? '').trim().slice(0, 240) || '一时看不清这里的样子。',
+      tags: Array.isArray(raw?.tags) ? raw.tags.filter(t => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 12)) : [],
+      exits,
+      spots: normSpots(raw?.spots),
+      gm: true,
+    };
+    notes.push('新地方：' + name);
+  }
+  // 新房间要给一条回程，不然走进去就出不来。
+  const here = state?.players?.[state.current]?.room;
+  for (const raw of list) {
+    const id = raw.id;
+    const requested = String(raw.from ?? '').trim().toLowerCase();
+    const from = requested !== id && Object.hasOwn(table, requested) ? requested : here;
+    const source = table[from];
+    if (!source || from === id || Object.values(source.exits).includes(id)) continue;
+    const dirs = Object.keys(table[id].exits);
+    const backDir = dirs.map(dir => BACK_DIR[dir]).find(dir => dir && !source.exits[dir]);
+    if (!dirs.length) {
+      const free = ['south', 'east', 'west', 'north', 'up', 'down'].find(dir => !source.exits[dir]);
+      if (!free) continue;
+      source.exits[free] = id;
+      table[id].exits[BACK_DIR[free]] = from;
+    } else {
+      const free = backDir || DIRECTIONS.find(dir => !source.exits[dir]);
+      if (free) source.exits[free] = id;
+    }
+  }
+  return notes;
+}
+
+const dirLabels = { north: '北', south: '南', east: '东', west: '西', up: '上', down: '下' };
+
+const clockPhases = ['清晨', '上午', '正午', '下午', '黄昏', '入夜', '夜', '深夜'];
+
+function readClock(value, fallback = { day: 1, phase: '夜', weather: '雨' }) {
+  const { day, phase, weather } = value ?? {};
+  // 开场的「雨」和「阴」等单字天气也有效。
+  if (!Number.isSafeInteger(day) || day < 1 || !clockPhases.includes(phase)
+    || typeof weather !== 'string' || !/^\p{Script=Han}{1,6}$/u.test(weather.trim())) return fallback;
+  return { day, phase, weather: weather.trim() };
+}
+
+// ---------- GM 手记 ----------
+// 真人席可以临时当 GM：给东西、改血、改钱、记线索、让 NPC 说一句、补一段场面、自己开一间屋。
+// 走 free 通道（平台只认快照里已有的动作 id），立即生效，不推回合、不惊动裁判。
+
+const LEGACY_FILE = new URL('../data/legacy.json', import.meta.url);
+const ITEM_CATEGORIES = ['工具', '消耗', '线索物', '纪念物', '杂物'];
+
+// 背包仍然只放名字。同名物品共用一条说明，旧档不倒推分类。
+function rememberItem(state, name, info = {}) {
+  const prior = Object.hasOwn(state.itemMeta, name) ? state.itemMeta[name] : null;
+  if (prior && info.category == null && info.desc == null && info.key == null) return;
+  const desc = typeof info.desc === 'string' ? info.desc.trim().slice(0, 120) : prior?.desc ?? '';
+  const requested = info.category ?? prior?.category;
+  const category = ITEM_CATEGORIES.includes(requested) && (requested !== '纪念物' || desc) ? requested : '杂物';
+  const key = category === '纪念物' && (info.key ?? prior?.key) === true;
+  state.itemMeta = { ...state.itemMeta, [name]: { category, desc, key } };
+}
+
+function addTitle(player, title) {
+  if (typeof title !== 'string') return false;
+  const name = title.trim().slice(0, 40);
+  if (!name || player.titles.includes(name)) return false;
+  player.titles.push(name);
+  return true;
+}
+
+// 单个文件只保留最近一局。开桌现读，只将入选的名字、说明和称谓放入本局。
+function carryLegacy(state) {
+  try {
+    const saved = JSON.parse(readFileSync(LEGACY_FILE, 'utf8'));
+    if (!Array.isArray(saved?.items)) throw Error('遗产格式不符');
+    for (const entry of saved.items) {
+      if (entry?.category !== '纪念物' || entry.key === false || typeof entry.desc !== 'string' || !entry.desc.trim()) continue;
+      const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+      const owner = state.players.find(p => p.role === (entry.role ?? 'human'));
+      if (!name || !owner) continue;
+      if (!owner.inventory.includes(name)) owner.inventory.push(name);
+      rememberItem(state, name, { ...entry, key: true });
+    }
+    for (const player of state.players) {
+      const titles = saved.titles?.[player.role];
+      if (Array.isArray(titles)) for (const title of titles) addTitle(player, title);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') state.message = '上局遗产读取失败，本局按初始背包开场。';
+  }
+}
+
+async function saveLegacy(state, gm, events) {
+  const temp = new URL('./legacy-' + randomBytes(12).toString('hex') + '.tmp', LEGACY_FILE);
+  try {
+    const items = [];
+    const titles = {};
+    for (const player of state.players) {
+      titles[player.role] = player.titles;
+      for (const name of new Set(player.inventory)) {
+        const meta = Object.hasOwn(state.itemMeta, name) ? state.itemMeta[name] : null;
+        if (meta?.key !== true || meta.category !== '纪念物' || !meta.desc?.trim()) continue;
+        items.push({ name, category: meta.category, desc: meta.desc, role: player.role });
+      }
+    }
+    const record = {
+      roundId: state.artKey, scenario: state.scenario, endedAt: new Date().toISOString(),
+      items, titles, note: (state.summary.highlight || gm.ending || '').slice(0, 160),
+    };
+    await writeFile(temp, JSON.stringify(record, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
+    await rename(temp, LEGACY_FILE);
+  } catch (error) {
+    await unlink(temp).catch(() => {});
+    const warning = '本局遗产未能保存（' + (error.code || '写入失败') + '），请检查遗产文件。';
+    state.summary.legacyWarning = warning;
+    events.push(warning);
+  }
+}
+
+export const GM_HELP =
+  '写法：道具 <名字> 铁项圈 ／ 给 <名字> 铜铃｜纪念物｜能唤来旧友｜携带 ／ 拿走 <名字> 火把 ／ 血 <名字> +5 ／ 金 <名字> -3 ／ 线索 木马=托比亚斯削的 ／ ' +
+  '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
+  'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了';
+
+// 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。';
+
+function findPlayer(state, word) {
+  const name = String(word ?? '').trim();
+  if (!name) return null;
+  return state.players.find(p => p.name === name) ?? state.players.find(p => p.name.includes(name)) ?? null;
+}
+
+function findRoom(state, word) {
+  const key = String(word ?? '').trim().toLowerCase();
+  const table = roomsOf(state);
+  if (table[key]) return key;
+  const hit = Object.entries(table).find(([, r]) => r.name === word || r.name.includes(word));
+  return hit?.[0] ?? null;
+}
+
+function applyGmNote(state, body) {
+  const text = String(body ?? '').trim();
+  if (!text) throw Error('GM 手记是空的，写一句要改什么。');
+  const parts = text.split(/[\s，,]+/).filter(Boolean);
+  const verb = parts[0];
+  const rest = parts.slice(1);
+  const ok = message => ({ notes: [message] });
+
+  switch (verb) {
+    case '帮助': case 'help':
+      return ok(GM_HELP);
+    case '道具': case '给': {
+      const player = findPlayer(state, rest[0]);
+      const [head, category, desc, flag, ...extra] = text.split(/[|｜]/).map(s => s.trim());
+      const item = head.split(/[\s，,]+/).slice(2).join(' ').slice(0, 20);
+      if (!player || !item) throw Error('写法：道具 <名字> 铁项圈');
+      if (category != null && !ITEM_CATEGORIES.includes(category)) throw Error('分类可选：' + ITEM_CATEGORIES.join('、'));
+      if (category === '纪念物' && !desc) throw Error('纪念物需要一句说明。');
+      if (extra.length || (flag && (flag !== '携带' || category !== '纪念物'))) throw Error('只有纪念物可以标记「携带」。');
+      if (!player.inventory.includes(item)) player.inventory.push(item);
+      rememberItem(state, item, category ? { category, desc, key: flag === '携带' } : {});
+      return ok(player.name + ' 拿到「' + item + '」');
+    }
+    case '拿走': {
+      const player = findPlayer(state, rest[0]);
+      const item = rest.slice(1).join(' ').trim().slice(0, 20);
+      if (!player || !item) throw Error('写法：拿走 <名字> 火把');
+      const at = player.inventory.indexOf(item);
+      if (at < 0) throw Error(player.name + ' 身上没有「' + item + '」。');
+      player.inventory.splice(at, 1);
+      return ok(player.name + ' 失去了「' + item + '」');
+    }
+    case '血': case 'hp': {
+      const player = findPlayer(state, rest[0]);
+      const delta = Number(String(rest[1] ?? '').replace(/[^\d+-]/g, ''));
+      if (!player || !Number.isFinite(delta)) throw Error('写法：血 <名字> +5（负数就是掉血）');
+      const before = player.hp;
+      player.hp = Math.max(0, Math.min(player.maxHp, player.hp + delta));
+      return ok(player.name + ' HP ' + before + ' → ' + player.hp);
+    }
+    case '金': {
+      const player = findPlayer(state, rest[0]);
+      const delta = Number(String(rest[1] ?? '').replace(/[^\d+-]/g, ''));
+      if (!player || !Number.isFinite(delta)) throw Error('写法：金 <名字> +10');
+      player.gold = Math.max(0, player.gold + delta);
+      return ok(player.name + ' 的钱变成 ' + player.gold);
+    }
+    case '线索': {
+      const body2 = rest.join(' ').trim();
+      const cut = body2.indexOf('=');
+      const key = (cut >= 0 ? body2.slice(0, cut) : body2.split(/\s/)[0] ?? '').trim().slice(0, 20);
+      const value = (cut >= 0 ? body2.slice(cut + 1) : body2.slice(key.length)).trim().slice(0, 60);
+      if (!key) throw Error('写法：线索 木马=托比亚斯削的');
+      state.flags[key] = value;
+      return ok('线索记下：' + key + (value ? '（' + value + '）' : ''));
+    }
+    case '传送': {
+      const player = findPlayer(state, rest[0]);
+      const room = findRoom(state, rest.slice(1).join(' '));
+      if (!player || !room) throw Error('写法：传送 <名字> 酒窖');
+      const before = roomsOf(state)[player.room]?.name ?? player.room;
+      player.room = room;
+      return ok(player.name + ' 从' + before + '挪到了' + roomsOf(state)[room].name);
+    }
+    case 'NPC': case 'npc': {
+      const name = rest[0];
+      const line = rest.slice(1).join(' ').trim().slice(0, 120);
+      if (!name || !line) throw Error('写法：NPC 玛塔 门口有人吗');
+      state.gmSaid = [...(state.gmSaid ?? []), { who: String(name).slice(0, 12), line }].slice(-6);
+      return ok(name + '：「' + line + '」');
+    }
+    case '场面': {
+      const line = text.slice(text.indexOf('场面') + 2).trim().slice(0, 400);
+      if (!line) throw Error('写法：场面 天边起了雷');
+      state.gmSceneLog = [...(state.gmSceneLog ?? []), line].slice(-3);
+      state.narrative = [state.narrative, line].filter(Boolean).join('\n\n');
+      return ok('场面补了一段');
+    }
+    case '布局': {
+      const room = findRoom(state, rest[0]);
+      const action = String(rest[1] ?? '').trim();
+      if (!room) throw Error('写法：布局 <屋> 加 二楼·<名字>的房间 门牌上刻着旧货号');
+      const table = roomsOf(state);
+      if (action === '清空') {
+        table[room].spots = [];
+        for (const p of state.players) if (p.room === room) p.spot = null;
+        return ok(table[room].name + ' 的分区清空了');
+      }
+      const spots0 = table[room].spots ?? (table[room].spots = []);
+      const atSpot = name => spots0.findIndex(s => s.name === name || s.id === name || sameSpot(s.name, name));
+      if (action === '删' || action === '去掉') {
+        const names = rest.slice(2).map(x => String(x ?? '').trim()).filter(Boolean);
+        if (!names.length) throw Error('写法：布局 <屋> 删 二楼·<名字>的房间');
+        const gone = [];
+        const miss = [];
+        for (const name of names) {
+          const at = atSpot(name);
+          if (at >= 0) {
+            const [removed] = spots0.splice(at, 1);
+            for (const p of state.players) if (p.room === room && p.spot === removed.id) p.spot = null;
+            gone.push(removed.name);
+          }
+          else miss.push(name);
+        }
+        if (!gone.length) throw Error(table[room].name + ' 里没有「' + miss.join('、') + '」这一块。');
+        return ok(table[room].name + ' 去掉了：' + gone.join('、') + (miss.length ? '（没找到：' + miss.join('、') + '）' : ''));
+      }
+      const name = String(rest[2] ?? '').trim().slice(0, 14);
+      if (!name) throw Error('写法：布局 <屋> 加 二楼·<名字>的房间 门牌上刻着旧货号');
+      if (action !== '加' && action !== '新增') throw Error('布局 后面写「加」或「删」：布局 酒馆 加 后厨 灶台边堆着柴');
+      // 可选：名字后面紧跟一个方位词（东／西北／中…），其余算备注。
+      const tail = rest.slice(3);
+      const dir = normDir(tail[0]);
+      const note = String((dir ? tail.slice(1) : tail).join(' ')).trim().slice(0, 60);
+      if (spots0.some(s => sameSpot(s.name, name))) throw Error(table[room].name + ' 里已经有「' + name + '」了。');
+      if (zoneFull(spots0, guessZone(name))) throw Error(table[room].name + ' 的「' + guessZone(name) + '」已经 12 块，满了，先删掉几块旧的。');
+      const added = normSpots([{ name, note, dir }], spots0).slice(spots0.length)[0];
+      spots0.push(added);
+      return ok(table[room].name + ' 多了一块：' + added.name);
+    }
+    case '坐标': {
+      const room = findRoom(state, rest[0]);
+      const name = String(rest[1] ?? '').trim();
+      const x = normXY(rest[2]);
+      const y = normXY(rest[3]);
+      if (!room || !name || x === null || y === null) {
+        throw Error('写法：坐标 酒馆 吧台 0.5 0.1（0~1 的小数，左上角是 0,0；写 50 也算 50%）');
+      }
+      const table = roomsOf(state);
+      const spots0 = table[room].spots ?? (table[room].spots = []);
+      const at = spots0.findIndex(s => s.name === name || s.id === name || sameSpot(s.name, name));
+      if (at < 0) throw Error(table[room].name + ' 里没有「' + name + '」这一块。');
+      const zone = spots0[at].zone || guessZone(spots0[at].name);
+      if (spots0.some((s, i) => i !== at && (s.zone || guessZone(s.name)) === zone && s.x === x && s.y === y)) {
+        throw Error('这一层的这个位置已经有块了。');
+      }
+      spots0[at].x = x;
+      spots0[at].y = y;
+      return ok(table[room].name + '·' + spots0[at].name + ' 挪到了 (' + x + ', ' + y + ')');
+    }
+    case '方位': {
+      const room = findRoom(state, rest[0]);
+      const name = String(rest[1] ?? '').trim();
+      const dir = normDir(rest[2]);
+      if (!room) throw Error('写法：方位 酒馆 吧台 北');
+      if (!name || !dir) throw Error('写法：方位 酒馆 吧台 北（北／南／东／西／东北／西北／东南／西南／中）');
+      const table = roomsOf(state);
+      const spots0 = table[room].spots ?? (table[room].spots = []);
+      const at = spots0.findIndex(s => s.name === name || s.id === name || sameSpot(s.name, name));
+      if (at < 0) throw Error(table[room].name + ' 里没有「' + name + '」这一块。');
+      spots0[at].dir = dir;
+      const moved = freeXY(spots0.filter(x => x !== spots0[at]), dir);
+      spots0[at].x = moved.x;
+      spots0[at].y = moved.y;
+      return ok(table[room].name + '·' + spots0[at].name + ' 摆到了「' + dir + '」那一格');
+    }
+    case '区域': {
+      const room = findRoom(state, rest[0]);
+      const name = String(rest[1] ?? '').trim();
+      const zone = normZone(rest[2]);
+      if (!room) throw Error('写法：区域 <屋> 二楼·<名字>的房间 楼上');
+      if (!name || !zone) throw Error('写法：区域 <屋> 二楼·<名字>的房间 楼上（一楼／楼上／地窖…）');
+      const table = roomsOf(state);
+      const spots0 = table[room].spots ?? (table[room].spots = []);
+      const at = spots0.findIndex(s => s.name === name || s.id === name || sameSpot(s.name, name));
+      if (at < 0) throw Error(table[room].name + ' 里没有「' + name + '」这一块。');
+      if (zoneFull(spots0.filter(s => s !== spots0[at]), zone)) throw Error('「' + zone + '」已经 12 块，满了。');
+      spots0[at].zone = zone;
+      return ok(table[room].name + '·' + spots0[at].name + ' 归到「' + zone + '」');
+    }
+    case '落脚': {
+      const player = findPlayer(state, rest[0]);
+      if (!player) throw Error('写法：落脚 <名字> 吧台');
+      const room = roomsOf(state)[player.room];
+      const want = String(rest.slice(1).join(' ')).trim();
+      if (!want) throw Error('写法：落脚 <名字> 吧台');
+      const spot = (room?.spots ?? []).find(s => s.name === want || s.id === want);
+      if (!spot) throw Error(player.name + ' 在' + (room?.name ?? player.room) + '，那间屋里没有「' + want + '」这一块。');
+      player.spot = spot.id;
+      return ok(player.name + ' 挪到了' + room.name + '·' + spot.name);
+    }
+    case '造房间': case '开房间': {
+      const [id, name] = rest;
+      if (!id || !name) throw Error('写法：造房间 back_alley 后巷 窄巷，尽头的门被钉死了');
+      const head = id + ' ' + name;
+      const at = text.indexOf(name) + name.length;
+      const description = text.slice(at).trim();
+      const notes = mergeRooms(state, [{
+        id, name,
+        description,
+        from: state.players[state.current]?.room,
+      }]);
+      if (!notes.length) throw Error('这间屋造不出来（id 不合规或已经存在）。');
+      return { notes };
+    }
+    default:
+      throw Error('认不出「' + verb + '」这条手记。发「帮助」看能写哪些。');
+  }
+}
+
+function checkRules(state) {
+  if (state?.schema !== schema) throw Error('这份存档不适用于双人跑团，请从对应游戏查看原对局。');
+}
+
+// 旧卡只补缺项，留住原来的分值、伤势和生命上限。读取视图不改存档。
+function playerStats(player) {
+  const defaults = player.role === 'whale' ? playerSeeds.whale.stats : playerSeeds.human.stats;
+  return { ...defaults, ...player.stats };
+}
+
+function copyForAction(previous) {
+  const state = structuredClone(previous);
+  worldOf(state);
+  state.itemMeta ??= {};
+  for (const p of state.players) {
+    p.titles ??= [];
+    const stats = playerStats(p);
+    if (state.gmChanges && Object.keys(stats).some(key => !Object.hasOwn(p.stats ?? {}, key))) {
+      state.gmChanges.push(p.name + ' 属性补全 ' + JSON.stringify(stats));
+    }
+    p.stats = stats;
+  }
+  return state;
+}
+
+function statModifier(score) {
+  return Math.floor((score - 10) / 2);
+}
+
+// 玩家名：门厅里能自己填，留空就用世界包里那个。1–12 个字，不带控制字符。
+export function cleanPlayerName(value) {
+  const name = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!name) return '';
+  if (Array.from(name).length > 12) throw Error('名字最多 12 个字');
+  if (!/[\p{L}\p{N}]/u.test(name)) throw Error('名字里至少得有一个字');
+  return name;
+}
+
+function seedPlayer(seed, role, name, room = startingRoom) {
+  const hp = 10 + seed.stats.力;
+  return {
+    role,
+    name,
+    hp,
+    maxHp: hp,
+    hpFromStrength: true,
+    stats: { ...seed.stats },
+    inventory: [...seed.inventory],
+    titles: [],
+    status: [],
+    gold: seed.gold,
+    room,
+  };
+}
+
+export function lobbySettings(raw, pack, cards) {
+  const settings = readGameSettings(true, raw, pack);
+  if (!cards.some(card => card.id === settings.scenario)) settings.scenario = cards[0]?.id ?? '';
+  return settings;
+}
+
+function lobbyData(seating, world, draft = null, prev = null) {
+  const raw = readGameConfig();
+  const pack = loadWorld(world ?? configuredWorldId(raw));
+  const { cards, rooms: roomNames } = lobbyCatalog(pack);
+  const settings = lobbySettings(raw, pack, cards);
+  // 名字优先级：门厅这次填的 > 这张门厅上次用的 > 平台人格名 > 世界包里的种子名。
+  // 门厅刷新会把草稿再带一遍，所以没填名字时不能把已经改好的名字冲回去。
+  const human = cleanPlayerName(draft?.humanName) || cleanPlayerName(prev?.human) || pack.seeds.human.name;
+  const players = [{ name: human, role: 'human' }];
+  if (seating?.inviteWhale !== false) {
+    const whale = cleanPlayerName(draft?.whaleName) || cleanPlayerName(prev?.whale)
+      || String(seating?.personaName ?? '').trim() || pack.seeds.whale.name;
+    players.push({ name: whale, role: 'whale' });
+  }
+  const snapshot = worldOf({ worldId: pack.id, worldArt: snapshotWorldArt(pack.worldArt), npcs: pack.npcs });
+  return { players, ...snapshot, rooms: pack.rooms, seeds: pack.seeds, roomNames, scenarios: cards, settings };
+}
+
+export function newGame(seating = {}, seed = randomBytes(4).readUInt32LE()) {
+  const data = lobbyData(seating, seating?.world);
+  return { schema, phase: 'lobby', seed, seating, artKey: randomBytes(16).toString('hex'), ...data,
+    current: 0, round: 1, finished: false, draft: null };
+}
+
+async function begin(lobby, key) {
+  // 原版平台只允许已有动作。先用 lobby-refresh 暂存的世界刷新可选剧本，再交纯 begin-id。
+  if (key !== 'lobby-refresh' && !key.startsWith('begin-')) throw Error('请从门厅选择剧本');
+  const entry = takeStage(lobby, key);
+  const draft = entry ? JSON.parse(entry.payload) : {};
+  if (draft.resume) return resumeTable(lobby, draft, key);
+  const selected = draft.world ?? lobby.settings?.world ?? lobby.worldId ?? defaultWorldId();
+  if (key === 'lobby-refresh') {
+    const prev = lobby.players?.some(p => p.role === 'human')
+      ? { human: lobby.players.find(p => p.role === 'human')?.name, whale: lobby.players.find(p => p.role === 'whale')?.name }
+      : null;
+    return { state: { ...lobby, artKey: lobby.artKey ?? randomBytes(16).toString('hex'), ...lobbyData(lobby.seating, selected, draft, prev) }, events: [] };
+  }
+  const card = lobby.scenarios.find(s => 'begin-' + s.id === key);
+  if (!card) throw Error('这个剧本不属于这个世界');
+  // 开局重新读包，按本世界的内置和自定剧本核对归属，此后只看该桌的快照。
+  const pack = loadWorld(selected);
+  const picked = getScenario(card.id, pack);
+  const game = tableOptions(lobby.settings, draft, picked, TONE_LINES, CLOCK_PHASES, pack);
+  const state = startTable(lobby, game, picked, pack);
+  const autoOpening = !picked.opening && (picked.synthesized === true || !Object.hasOwn(pack.scenarios, card.id));
+  if (autoOpening) {
+    const tail = buildTail({ ...state, acts: [] });
+    const roam = picked.id === 'unlimited';
+    const ask = roam
+      ? '【开场】这是漫游档，没有案子，也没有时限。写第一幕：人在哪儿、这会儿在做什么、这间屋子是什么样子、谁在场。' +
+        '把气氛铺开就够了，别凭空造一个案子出来，也别催他们做事。' +
+        '不透露内情（details 里那些话一个字都不许漏），不替玩家行动、不替他们说话，不结算回合。'
+      : '【开场】按剧本引子写第一幕，地点是' + state.rooms[game.startRoom].name +
+        '。第一段就要让人看得懂：这是哪儿、两个人这会儿在做什么、为什么到了这儿、眼下最要紧的是什么。' +
+        '把该在场的 NPC 摆出来，让他们开口一两句，把事情的由头递到手上。' +
+        '只铺设场面，不透露内情（details 里那些真相一个字都不许漏），不替玩家行动、不替他们说话，不结算回合。';
+    const gm = await callGm(ask, { state, detail: state.gmDetail, tail });
+    if (!gm.parsed || !gm.scene) throw Error('裁判没有写出开场，请再试一次');
+    fillGmTokens(gm, state);
+    state.narrative = gm.scene;
+    state.npcLines = gm.npcLines;
+  }
+  return { state, events: ['开始《' + picked.title + '》'] };
+}
+
+const SNAP_ID = /^[0-9a-f]{16}$/;
+
+// 读档不是回滚，是开新桌：快照整份当初始状态，局号换新、artKey 换新。
+// 不走 seeds、不走 carryLegacy —— 背包、称号、线索、记忆簿都在快照里。
+// 世界包就算删了也照样能翻：rooms / npcs / worldArt 全是快照自己的。
+async function resumeTable(lobby, draft, key) {
+  const snapId = String(draft.resume ?? '');
+  if (!SNAP_ID.test(snapId)) throw Error('存档位编号不对');
+  let rec;
+  try {
+    rec = JSON.parse(await readFile(new URL('../data/saves/' + snapId + '.json', import.meta.url), 'utf8'));
+  } catch {
+    throw Error('这份存档位读不了，可能已经删掉了');
+  }
+  if (rec?.id !== snapId || !rec.state || !Array.isArray(rec.state.players) || !rec.state.players.length) {
+    throw Error('这份存档位读不了');
+  }
+  const state = structuredClone(rec.state);
+  if (key !== 'begin-' + String(state.scenario ?? '')) throw Error('存档位和选的剧本对不上');
+  state.schema = schema;
+  state.phase = 'table';
+  state.artKey = randomBytes(16).toString('hex');
+  state.seating = lobby?.seating ?? state.seating;
+  state.finished = false;
+  state.ending = '';
+  state.pending = [];
+  state.current = 0;
+  state.message = '';
+  if (state.tableHint === undefined) state.tableHint = true;
+  state.resumedFrom = { id: snapId, label: rec.label ?? '', matchId: rec.matchId ?? '', at: rec.savedAt ?? '' };
+  const title = state.scenarioSnapshot?.title || state.scenario || '这一局';
+  return { state, events: ['从存档位继续：《' + title + '》第 ' + (Number(state.round) || 1) + ' 轮'] };
+}
+
+function startTable(lobby, game, picked, pack) {
+  const { seeds: playerSeeds, startingRoom } = pack;
+  const { seating, seed } = lobby;
+  const inviteWhale = seating?.inviteWhale !== false;
+  // 名字以门厅定下的为准，包里那套只是默认值。
+  const nameOf = role => cleanPlayerName(lobby.players?.find(p => p.role === role)?.name)
+    || (role === 'whale' ? seating?.personaName?.trim() : '') || playerSeeds[role].name;
+  const players = [seedPlayer(playerSeeds.human, 'human', nameOf('human'), game.startRoom)];
+  if (inviteWhale) players.push(seedPlayer(playerSeeds.whale, 'whale', nameOf('whale'), game.startRoom));
+  const state = {
+    schema, phase: 'table', startRoom: game.startRoom, scenarioSnapshot: picked, tableHint: game.tableHint,
+    artKey: lobby.artKey ?? randomBytes(16).toString('hex'),
+    rulesVersion: 1,
+    seed,
+    scenario: picked.id,
+    unlimited: picked.id === 'unlimited',
+    vectorRecall: game.vectorRecall,
+    tone: game.tone,
+    worldId: pack.id, worldArt: snapshotWorldArt(pack.worldArt), npcs: pack.npcs,
+    usage: newUsage(),
+    gmHistory: [],
+    useSideRules: true,
+    memories: [],
+    memoryDigest: '',
+    lastUsage: null,
+    round: 1,
+    current: 0,
+    finished: false,
+    ending: '',
+    rooms: pack.rooms,
+    players,
+    itemMeta: {},
+    pending: [],
+    narrative: '',
+    clock: game.clock,
+    flags: {},
+    clues: [],
+    quests: questList({}, picked),
+    readyToEnd: false,
+    readyReason: '',
+    endTone: '',
+    moveCounts: Object.fromEntries(players.map(p => [p.name, 0])),
+    ledger: {},
+    log: [],
+    seq: 0,
+    trail: [],
+  };
+  state.worldBlock = buildWorldBlock({ rooms: state.rooms, npcs: state.npcs, roomId: game.startRoom });
+  for (const player of players) {
+    for (const name of player.inventory) {
+      rememberItem(state, name, { category: ['火把', '草药包'].includes(name) ? '消耗' : '工具' });
+    }
+  }
+  if ((seating?.carryLegacy ?? game.carryLegacy) === true) carryLegacy(state);
+  freezePrefix(state, picked);
+  // 起始房间不是酒馆时，开场那句就别再写酒馆：用这间屋自己的样子起头。
+  const scStart = picked.startingRoom || startingRoom;
+  if (picked.id.startsWith('custom_')) {
+    state.narrative = fillTokens(picked.opening, state);
+  } else if (picked.opening && game.startRoom === scStart) {
+    // 剧本自带的开场就写在它自己那间屋里；玩家从别处开局就别硬搬。
+    state.narrative = fillTokens(picked.opening, state);
+  } else if (game.startRoom !== startingRoom) {
+    const spot = state.rooms[game.startRoom];
+    if (spot) state.narrative = fillTokens('【' + spot.name + '】' + (spot.description ?? ''), state);
+  }
+  return Object.assign(state, bindArt(state));
+}
+
+// ---------- 动作 ----------
+
+export function legalActions(state) {
+  const player = state.players[state.current];
+  const table = roomsOf(state);
+  const room = table[player.room];
+  const list = [
+    { id: 'look', label: '察看四周' },
+    { id: 'search', label: '仔细搜查这里' },
+    { id: 'listen', label: '安静下来听' },
+  ];
+  for (const [dir, to] of Object.entries(room.exits)) {
+    list.push({ id: 'move-' + dir, label: `往${dirLabels[dir] ?? dir}走去${table[to]?.name ?? to}` });
+  }
+  for (const [id, npc] of Object.entries(npcsOf(state))) {
+    if (npc.room === player.room) {
+      list.push({ id: 'talk-' + id, label: `跟${npc.name}搭话` });
+      list.push({ id: 'act-npc-' + id, label: `对${npc.name}动手` });
+    }
+  }
+  state.players.forEach((mate, seat) => {
+    if (seat === state.current) return;
+    if (mate.room !== player.room) return;
+    list.push({ id: 'act-player-' + seat, label: `对${mate.name}动手` });
+  });
+  if (state.players.some((mate, seat) => seat !== state.current && mate.room === player.room)) {
+    list.push({ id: 'assist', label: '给同伴打下手' });
+  }
+  list.push({ id: 'free', label: '做点别的' });
+  list.push({ id: 'wait', label: '先等一等' });
+  list.push({ id: 'finish', label: '就此收手（结束这一局）' });
+  return list;
+}
+
+function nextSeat(state) {
+  return (state.current + 1) % state.players.length;
+}
+
+// ---------- 骰子 ----------
+
+// 第一批只保存了次数，已掷的骰子没有难度，不能倒推成败。
+function rollLedger(state) {
+  if (!state.ledger) {
+    state.ledger = Object.fromEntries(Object.entries(state.rollCounts ?? {}).map(
+      ([who, rolls]) => [who, { rolls, judged: 0, success: 0 }],
+    ));
+    delete state.rollCounts;
+  }
+  return state.ledger;
+}
+
+function rollDice(notation, dc, bonus = 0) {
+  // 骰式：NdM[khN|klN][!][±K]
+  //   khN / klN  取最高 / 最低 N 个（2d20kh1 = 优势，2d20kl1 = 劣势）
+  //   !          爆炸：掷出最大面就再补一颗，最多补 10 次
+  //   ±K         固定调整
+  const raw = String(notation ?? '').replace(/\s+/g, '');
+  const match = /^(\d*)[dD](\d+)(?:k([hl]?)(\d+))?(!)?([+-]\d+)?$/.exec(raw);
+  if (!match) return null;
+  const count = Math.min(20, Math.max(1, Number(match[1] || 1)));
+  const sides = Math.min(1000, Math.max(2, Number(match[2])));
+  const keepMode = match[3] === undefined ? null : (match[3] || 'h');
+  const keepCount = keepMode ? Math.min(count, Math.max(1, Number(match[4]))) : 0;
+  const explode = Boolean(match[5]);
+  const modifier = Number(match[6] || 0);
+
+  const rolls = [];
+  for (let n = 0; n < count; n += 1) {
+    let v = randomInt(1, sides + 1);
+    rolls.push(v);
+    if (!explode) continue;
+    for (let guard = 0; v === sides && guard < 10; guard += 1) {
+      v = randomInt(1, sides + 1);
+      rolls.push(v);
+    }
+  }
+
+  let kept = rolls.slice();
+  let dropped = [];
+  if (keepCount && keepCount < rolls.length) {
+    const sorted = [...rolls].sort((a, b) => (keepMode === 'h' ? b - a : a - b));
+    kept = sorted.slice(0, keepCount).sort((a, b) => a - b);
+    dropped = sorted.slice(keepCount);
+  }
+
+  const total = kept.reduce((a, b) => a + b, 0) + modifier + bonus;
+  const result = { notation: raw, rolls, kept, dropped, modifier, total };
+  return Number.isFinite(dc) ? { ...result, dc, success: total >= dc } : result;
+}
+
+// ---------- 结算 ----------
+
+// 插图提示词：单独的模型、单独的提示词，跟裁判那一路彻底分开。
+// 失败、超时、超时就返回空串——这一轮没画面可画，不让它拖垮结算。
+async function drawFor(state, acts, scene) {
+  try {
+    const roomName = roomsOf(state)[state.players?.[0]?.room]?.name ?? '';
+    return await callDraw({
+      scene: scene || state.narrative || '',
+      acts: (acts ?? []).map(a => ({ name: a.name, label: a.label })),
+      clock: state.clock ?? null,
+      room: roomName,
+    });
+  } catch {
+    return '';
+  }
+}
+
+// 向量召回：拿这一轮的动作当查询，从记忆簿里捞几条相关的旧事。
+// 模型不在、超时、向量还缺，一律当没有，不影响结算。
+async function recallFor(state, acts, finish) {
+  if (finish || state?.vectorRecall === false) return [];
+  const list = Array.isArray(state.memories) ? state.memories : [];
+  if (!list.length) return [];
+  const query = (acts ?? []).map(a => a.label).join('；').trim();
+  if (!query) return [];
+  try {
+    await indexMemories(list);
+    return await recall(list, query, 3);
+  } catch {
+    return [];
+  }
+}
+
+function scenarioFor(state) {
+  return state.scenarioSnapshot ?? scenarioOf(state.scenario);
+}
+
+function scenarioBrief(sc, tone) {
+  // 保留剧本原文里的线索。NPC 名册仍由当轮房间决定。
+  return ['【剧本】' + sc.title, sc.hook, sc.id.startsWith('custom_') && sc.rewards?.length && '奖励：' + sc.rewards.join('、'), sc.details && '内情（不要直接揭露）：' + sc.details,
+    tone && TONE_LINES[tone], sc.id === 'unlimited' && '本局漫游，不设任务，不判成败。'].filter(Boolean).join('\n');
+}
+
+function freezePrefix(state, sc) {
+  if (state.gmPrefix) return;
+  const system = gmSystem(gmSettings(), undefined, seatsOf(state.players));
+  const visuals = readVisualCards();
+  const cast = state.players.map(p => {
+    // 卡按角色槽存，名字变了也找得到同一张。
+    const card = visuals.players[p.role] ?? visuals.players[p.name];
+    const attire = card?.attire === 'auto' ? visuals.attireMode : card?.attire;
+    const clothes = attire === 'modern' ? card?.attireModern : card?.attirePeriod;
+    const stats = Object.entries(p.stats).map(([key, n]) => key + n).join('/');
+    return [p.name, stats, card?.look, clothes].filter(Boolean).join('，');
+  });
+  state.gmPrefix = [system.text, scenarioBrief(sc, state.tone), '【开场人物】', ...cast].join('\n');
+  state.gmDetail = system.detail;
+  // 旧版 user 消息在动作后拼了整份状态。首次接续只剥去系统生成的后缀。
+  for (const msg of state.gmHistory ?? []) {
+    if (msg.role === 'user' && /^【(他们这一轮做了什么|玩家直接跟你说一句)】/.test(msg.content)) {
+      msg.content = msg.content.split(/\n【(?:配合|系统记录|任务|已查实|结局条件|收尾|往事|此刻|怎么回)】/)[0];
+    }
+  }
+  delete state.gmSystem;
+  delete state.scenarioBlock;
+}
+
+// 走到一条路的尽头（那间屋只通回一处），才可能需要开新地方。不写死任何房间名。
+function deadEndRoom(rooms, roomId) {
+  const room = rooms?.[roomId];
+  if (!room) return false;
+  return Object.values(room.exits ?? {}).length <= 1;
+}
+
+function turnRuleKeys(state, roomId, room, acts) {
+  // 老局已冻结整份细则，沿用原前缀，不再往尾部重复加。
+  if (!state.useSideRules) return [];
+  const keys = [];
+  if ((!room?.spots?.length && state.round > 1) ||
+      acts.some(a => a.gotoSpotId || /后厨|里屋|隔间|角落|楼上|楼下/.test(a.label)) ||
+      state.lastLayoutRound === state.round - 1) keys.push('layout');
+  if (state.unlimited === true || deadEndRoom(roomsOf(state), roomId) ||
+      state.lastNewRoomsRound === state.round - 1) keys.push('newRooms');
+  return keys;
+}
+
+async function judgeTurn(state, acts, detail, finish = false, question = '') {
+  const sc = scenarioFor(state);
+  freezePrefix(state, sc);
+  const rooms = roomsOf(state);
+  const npcs = npcsOf(state);
+  const roomId = state.players[state.current].room;
+  state.worldBlock = buildWorldBlock({ rooms, npcs, roomId });
+  const recalled = await recallFor(state, acts, finish);
+  const tail = buildTail({ ...state, rooms, npcs, acts, finish, ends: sc.ends, quests: questList(state, sc),
+    sideRules: turnRuleKeys(state, roomId, rooms[roomId], acts),
+    assist: finish || question ? null : state.assist, recalled, askRules: question ? ASK_RULES : '' });
+  const turn = question ? '【玩家直接跟你说一句】\n' + acts[0].name + '：「' + question + '」' : buildUserTurn({ acts });
+  const gm = await callGm(turn, { state, detail, tail });
+  if (state.useSideRules) {
+    if (gm.layout?.length) state.lastLayoutRound = state.round;
+    if (gm.newRooms?.length) state.lastNewRoomsRound = state.round;
+  }
+  return gm;
+}
+
+function recordMemories(state, gm, log) {
+  state.memories ??= [];
+  state.memoryDigest ??= '';
+  const seen = new Set(state.memories.map(m => m.text));
+  const older = '；' + state.memoryDigest.replace(/(?:^【前情·摘要】|；)第\d+-\d+轮：/g, '；') + '；';
+  let remaining = Math.max(0, 2 - state.memories.filter(m => m.round === state.round).length);
+  let duplicates = 0, excess = 0;
+  for (const { kind, text } of gm.memory ?? []) {
+    if (seen.has(text) || older.includes('；' + text + '；')) { duplicates++; continue; }
+    if (!remaining) { excess++; continue; }
+    seen.add(text);
+    remaining--;
+    state.memories.push({ round: state.round, kind, text, by: gm.recap || '' });
+  }
+  if (duplicates) log.push('记忆簿：跳过重复 ' + duplicates + ' 条');
+  if (excess) log.push('记忆簿：每轮最多 2 条，已忽略超额 ' + excess + ' 条');
+  while (state.memories.length > 40) {
+    const batch = state.memories.splice(0, 10);
+    const range = `第${batch[0].round}-${batch.at(-1).round}轮：`;
+    const text = batch.map(m => m.text).join('；').replace(/[\r\n]+/g, ' ');
+    state.memoryDigest = (state.memoryDigest ? state.memoryDigest + '；' : '【前情·摘要】') + range + text;
+  }
+}
+
+function findActor(state, name) {
+  if (typeof name !== 'string' || !name.trim()) return undefined;
+  return state.players.find(p => p.name === name)
+    ?? state.players.find(p => p.name.split(/[（(]/)[0].trim() === name);
+}
+
+function validStat(stat) {
+  return typeof stat === 'string' && Object.hasOwn(playerSeeds.human.stats, stat);
+}
+
+function applyGrowth(state, entries, log, regularTurn) {
+  for (const entry of entries ?? []) {
+    const { who, stat, delta, why } = entry ?? {};
+    const player = findActor(state, who);
+    const label = [who, stat].filter(s => typeof s === 'string').join('·') || '未知';
+    let reason;
+    if (!regularTurn) reason = '只有正常回合结算才可成长';
+    else if (!player) reason = '不在本局';
+    else if (!validStat(stat)) reason = '未知属性';
+    else if (player.stats[stat] >= 18) reason = '已达上限 18';
+    else if (player.grownStats?.includes(stat)) reason = '本局该属性已成长过';
+    else if (delta !== 1) reason = '每人每属性每局只接受 +1';
+    if (reason) {
+      log.push(`（忽略成长：${label}，${reason}）`);
+      continue;
+    }
+    const before = player.stats[stat];
+    player.stats[stat] = before + 1;
+    (player.grownStats ??= []).push(stat);
+    // 新卡力量成长时保留已损失的血量，零血不自动复苏。
+    if (stat === '力' && player.hpFromStrength) {
+      player.maxHp = 10 + player.stats.力;
+      if (player.hp > 0) player.hp++;
+    }
+    const note = typeof why === 'string' && why.trim() ? '（' + why.trim().slice(0, 100) + '）' : '';
+    log.push(`${player.name} 成长：${stat} ${before} → ${player.stats[stat]}${note}`);
+  }
+}
+
+function applyGmEffects(state, gm, log, assist = null, settle = true) {
+  const ledger = rollLedger(state);
+  for (const entry of gm.rolls ?? []) {
+    const player = findActor(state, entry?.actor);
+    const who = player?.name ?? '裁判';
+    let notation = entry?.notation;
+    if (player && validStat(entry?.stat)) {
+      const mod = statModifier(player.stats[entry.stat]);
+      if (notation != null) log.push('裁判自写了加值，已按属性重算');
+      notation = '1d20' + (mod > 0 ? '+' + mod : mod < 0 ? mod : '');
+    }
+    const bonus = assist?.target === who ? 2 : 0;
+    const result = rollDice(notation, entry?.dc, bonus);
+    if (!result) {
+      log.push(`（骰子写法看不懂：${entry?.notation ?? '空'}）`);
+      continue;
+    }
+    if (!Object.hasOwn(ledger, who)) {
+      Object.defineProperty(ledger, who, {
+        value: { rolls: 0, judged: 0, success: 0 }, enumerable: true, writable: true, configurable: true,
+      });
+    }
+    const row = ledger[who];
+    row.rolls++;
+    let verdict = '';
+    if (result.dc != null) {
+      row.judged++;
+      if (result.success) row.success++;
+      verdict = `（难度 ${result.dc}，${result.success ? '成功' : '失败'}）`;
+    }
+    log.push(`${who} 掷 ${result.notation} → ${result.rolls.join('+')}${result.modifier ? (result.modifier > 0 ? '+' + result.modifier : result.modifier) : ''}${bonus ? ' +2（协助）' : ''} = ${result.total}${verdict}`);
+  }
+  for (const entry of gm.hp ?? []) {
+    const player = state.players.find(p => p.name === entry?.actor);
+    const delta = Number(entry?.delta);
+    if (!player || !Number.isFinite(delta)) continue;
+    const before = player.hp;
+    player.hp = Math.max(0, Math.min(player.maxHp, player.hp + delta));
+    log.push(`${player.name} HP ${before} → ${player.hp}`);
+  }
+  for (const entry of gm.titles ?? []) {
+    const player = findActor(state, entry?.who);
+    if (player && addTitle(player, entry.add)) log.push(player.name + ' 获得称谓「' + player.titles.at(-1) + '」');
+  }
+  for (const entry of gm.items ?? []) {
+    const player = findActor(state, entry?.actor);
+    if (!player) continue;
+    if (typeof entry?.add === 'string' && entry.add.trim()) {
+      player.inventory.push(entry.add.trim());
+      rememberItem(state, entry.add.trim(), entry);
+      log.push(`${player.name} 得到「${entry.add.trim()}」`);
+    }
+    if (typeof entry?.remove === 'string' && entry.remove.trim()) {
+      const index = player.inventory.indexOf(entry.remove.trim());
+      if (index >= 0) {
+        player.inventory.splice(index, 1);
+        log.push(`${player.name} 失去「${entry.remove.trim()}」`);
+      }
+    }
+  }
+  for (const entry of gm.status ?? []) {
+    const player = state.players.find(p => p.name === entry?.actor);
+    if (!player) continue;
+    if (!Array.isArray(player.status)) player.status = [];
+    const add = entry?.add;
+    if (add && typeof add.name === 'string' && add.name.trim()) {
+      const name = add.name.trim().slice(0, 20);
+      const kind = add.kind === 'debuff' ? 'debuff' : 'buff';
+      const note = typeof add.note === 'string' ? add.note.trim().slice(0, 60) : '';
+      const rounds = Number(add.rounds);
+      const until = Number.isFinite(rounds) && rounds > 0 ? state.round + rounds : null;
+      player.status = player.status.filter(item => item.name !== name);
+      player.status.push({ name, kind, note, until });
+      log.push(`${player.name} 得了${kind === 'buff' ? '增益' : '减益'}「${name}」`);
+    }
+    if (typeof entry?.remove === 'string' && entry.remove.trim()) {
+      const name = entry.remove.trim();
+      const before = player.status.length;
+      player.status = player.status.filter(item => item.name !== name);
+      if (player.status.length < before) log.push(`${player.name} 不再「${name}」`);
+    }
+  }
+  // 本轮先判定，再成长。问裁判和主动收尾不消耗回合。
+  applyGrowth(state, gm.growth, log, settle && !gm.finishing);
+  state.gmChanges = [...log];
+  state.flags ??= {};
+  for (const [key, value] of Object.entries(gm.flags ?? {})) {
+    if (!key.trim()) continue;
+    if (state.flags[key] !== String(value ?? '')) state.gmChanges.push(`线索：${key}（${value ?? ''}）`);
+    state.flags[key] = String(value ?? '');
+    log.push(`线索：${key}`);
+  }
+  if (settle) settleQuests(state, gm.quests, log);
+  else if (gm.quests?.length) state.pendingQuests = [...(state.pendingQuests ?? []), ...gm.quests].slice(-24);
+  if (settle || gm.readyToEnd) {
+    state.readyToEnd = gm.readyToEnd === true || gm.end === true;
+    state.readyReason = state.readyToEnd ? gm.readyReason || gm.recap || '' : '';
+  }
+  recordMemories(state, gm, log);
+}
+
+// 旧档保留原有顺序、进度和备注，只补本剧本的证据词。
+function questList(state, sc) {
+  const source = sc.quests ?? (sc.goals ?? []).map((title, i) => ({ id: 'q' + (i + 1), title }));
+  const saved = Array.isArray(state.quests) && state.quests.length ? state.quests : source;
+  return saved.map(q => {
+    // 证据词以剧本当前那份为准：改过词表之后，老局也立刻用上新的。
+    const src = source.find(item => item.id === q.id)?.evidence;
+    const evidence = Array.isArray(src) ? src : (Array.isArray(q.evidence) ? q.evidence : []);
+    return { state: 'open', note: '', ...q, evidence: [...evidence] };
+  });
+}
+
+function clueList(flags) {
+  return Object.entries(flags ?? {}).map(([key, value]) => key + (value ? '：' + value : ''));
+}
+
+function settleQuests(state, reports, log) {
+  // 问裁判、手记也能改 flags。只在结算时比对上轮线索，重复上报不算新证据。
+  const current = clueList(state.flags);
+  const retained = (state.clues ?? []).filter(line => current.includes(line));
+  const added = current.filter(line => !retained.includes(line));
+  state.clues = [...retained, ...added];
+  const lines = applyQuests(state, [...(state.pendingQuests ?? []), ...(reports ?? [])], added);
+  delete state.pendingQuests;
+  state.gmChanges ??= [];
+  state.gmChanges.push(...lines);
+  log.push(...lines);
+}
+
+export function applyQuests(state, list, clues = state.clues ?? []) {
+  const lines = [];
+  state.quests = questList(state, scenarioFor(state));
+  const reports = new Map();
+  for (const entry of Array.isArray(list) ? list : []) {
+    const id = String(entry?.id ?? '').trim();
+    const next = String(entry?.state ?? '').trim();
+    if (id && ['done', 'failed', 'overturned'].includes(next)) {
+      reports.set(id, { state: next, note: String(entry.note ?? '').trim().slice(0, 140) });
+    }
+  }
+  // 引擎不再自己点亮任务：只把「这一轮落下的线索里命中证据词的」列成候选，交给裁判判。
+  // 候选连着下一轮还没人应答，就标成待确认——界面看得见，不是悄悄亮。
+  for (const q of state.quests) {
+    const change = reports.get(q.id);
+    if (change) {
+      if (q.state === 'done' && change.state !== 'overturned') continue;
+      if (q.state === change.state && (!change.note || change.note === q.note)) continue;
+      q.state = change.state;
+      q.note = change.note || (q.state === 'overturned' ? '原有证据已被推翻，原因待核实。' : '');
+      delete q.candidates;
+      delete q.pending;
+      delete q.seenRound;
+      const label = { done: '完成', failed: '没成', overturned: '推翻' }[q.state];
+      lines.push('任务：' + q.title + '（' + label + '）');
+      continue;
+    }
+    if (q.state !== 'open') continue;
+    const hits = clues.filter(line => typeof line === 'string' && q.evidence.some(word =>
+      typeof word === 'string' && word.trim() && line.includes(word.trim()))).slice(-3);
+    if (!hits.length) {
+      delete q.candidates;
+      delete q.pending;
+      delete q.seenRound;
+      continue;
+    }
+    q.candidates = hits;
+    q.seenRound ??= state.round;
+    if (!q.pending && state.round - q.seenRound >= 1) {
+      q.pending = true;
+      lines.push('任务：' + q.title + '（待确认——线索对得上，裁判还没判）');
+    }
+  }
+  return lines;
+}
+
+function teamSummary(state, highlight = '') {
+  const quests = { done: 0, failed: 0, open: 0, overturned: 0 };
+  for (const q of questList(state, scenarioFor(state))) {
+    if (Object.hasOwn(quests, q.state)) quests[q.state]++;
+  }
+  const entries = Object.entries(rollLedger(state));
+  const counts = key => Object.fromEntries(entries.map(([who, row]) => [who, row[key] ?? 0]));
+  const sum = key => entries.reduce((n, [, row]) => n + (row[key] ?? 0), 0);
+  const judged = sum('judged'), success = sum('success');
+  const unresolved = quests.open || quests.overturned;
+  let grade = unresolved ? '悬而未决' : quests.failed ? '收场' : quests.done ? '查明' : '漫游';
+  if (unresolved && judged >= 3 && success / judged >= 0.75) grade += ' · 检定顺利，谜团未解';
+  return {
+    rounds: Math.max(0, state.round - 1), clues: state.clues.length,
+    rolls: {
+      total: sum('rolls'), judged, success,
+      byWho: counts('rolls'), judgedByWho: counts('judged'), successByWho: counts('success'),
+    },
+    moves: { ...state.moveCounts }, quests, grade, highlight: highlight || state.clues.at(-1) || '',
+    ...(state.rollCountFrom > 1 ? { rollCountFrom: state.rollCountFrom } : {}),
+  };
+}
+
+async function finishGame(state, events, gm = {}) {
+  state.finished = true;
+  state.assist = null;
+  state.readyToEnd = false;
+  state.readyReason = '';
+  const sc = scenarioFor(state);
+  state.endTone = sc.ends?.some(e => e.tone === gm.endTone) ? gm.endTone : '';
+  state.summary = teamSummary(state, gm.highlight);
+  await saveLegacy(state, gm, events);
+}
+
+async function writeTurnLog(state, acts, narrative, log, usage = null) {
+  const round = state.log.at(-1)?.round ?? state.round;
+  const block = [
+    '',
+    `## 回合 ${round} · 第 ${round} 轮`,
+    ...acts.map(a => `- **${a.name}**：${a.label}`),
+    '',
+    narrative,
+    ...(usage ? ['裁判用量 ' + JSON.stringify(usage)] : []),
+    ...(log.length ? ['', '`' + log.join(' · ') + '`'] : []),
+    '',
+  ].join('\n');
+  try {
+    await mkdir('K:\\WhaleLife\\whalelife\\rpg\\table', { recursive: true });
+    await appendFile(TURN_LOG, block, 'utf8');
+  } catch {
+    // 留档失败不影响这一局，平台的存档才是权威。
+  }
+}
+
+export async function act(previous, actionId) {
+  checkRules(previous);
+  if (previous.finished) throw Error('这一局已经结束，翻看回顾就好。');
+  if (previous.phase === 'lobby') {
+    // 由平台统一保存放弃门厅的结果并更新历史。
+    if (String(actionId ?? '') === 'lobby-abandon') {
+      return {
+        state: { ...previous, finished: true, abandoned: true, message: '这一桌散了' },
+        events: ['放弃这一桌'],
+      };
+    }
+    return begin(previous, String(actionId ?? ''));
+  }
+  const rawId = String(actionId ?? '');
+  const entry = takeStage(previous, rawId);
+  let freeText = entry?.payload.trim() ?? '';
+  let normalized = rawId;
+  if (rawId.startsWith('move:')) {
+    const to = rawId.slice('move:'.length);
+    const exits = roomsOf(previous)[previous.players[previous.current].room]?.exits ?? {};
+    const dir = Object.keys(exits).find(key => exits[key] === to);
+    if (!dir) throw Error('从这儿走不到那里。');
+    normalized = 'move-' + dir;
+  }
+  if (normalized === 'free' && entry?.slot === 'finish') {
+    normalized = 'finish';
+    freeText = '';
+  }
+  if (normalized === 'free' && entry?.slot === 'free' && entry.kind === 'gm') {
+    const state = copyForAction(previous);
+    checkRules(state);
+    if (state.players[state.current]?.role !== 'human') throw Error('GM 手记只有你能写。');
+    state.clues ??= clueList(state.flags);
+    const result = applyGmNote(state, freeText);
+    state.gmNotes = [...(state.gmNotes ?? []), ...result.notes.filter(t => !String(t).startsWith('写法：'))].slice(-12);
+    state.seq = (state.seq ?? 0) + 1;
+    state.message = result.notes.join('；') || 'GM 手记记下了。';
+    return { state, events: result.notes.map(t => 'GM：' + t) };
+  }
+
+  // 问裁判：走 free 通道，不推回合，只要一段回答。答出来的东西照样能落进世界。
+  if (normalized === 'free' && entry?.slot === 'ask') {
+    const state = copyForAction(previous);
+    checkRules(state);
+    state.clues ??= clueList(state.flags);
+    const human = state.players[state.current];
+    if (!human || human.role !== 'human') throw Error('问裁判只有你能问。');
+    const question = freeText;
+    if (!question) throw Error('问裁判要写一句话。');
+    const detail = [];
+    let reply = '';
+    try {
+      const gm = await judgeTurn(state, [{ name: human.name, label: question }], state.gmDetail ?? currentDetail(), false, question);
+      reply = String(gm.scene ?? '').trim();
+      for (const line of gm.npcLines ?? []) {
+        reply += '\n' + (line.who ? line.who + '：' : '') + '「' + line.line + '」';
+      }
+      applyGmEffects(state, gm, detail, null, false);
+      detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
+      detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
+      if (gm.clock) state.clock = readClock(gm.clock, state.clock);
+    } catch (error) {
+      throw Error('裁判这回没应答：' + String(error?.message ?? error).slice(0, 90));
+    }
+    state.seq = (state.seq ?? 0) + 1;
+    state.asks = [...(state.asks ?? []), { round: state.round, q: question, a: reply }].slice(-8);
+    state.message = '裁判答了一句。';
+    return { state, events: [human.name + '问裁判：' + question, ...detail] };
+  }
+  // 走到屋里某一块：走 free 通道，落 spot，照常结算。
+  let gotoLabel = null;
+  let gotoSpotId = null;
+  if (normalized === 'free' && entry?.slot === 'goto') {
+    const [spot, ...words] = freeText.split(/\s+/);
+    const room = roomsOf(previous)[previous.players[previous.current].room];
+    const pool = room?.spots ?? [];
+    const targetSpot = pool.find(item => item.id === spot) || pool.find(item => sameSpot(item.name, spot));
+    if (!targetSpot) throw Error('这间屋里没有那一块。');
+    if (previous.players[previous.current].spot === targetSpot.id) throw Error('你已经在「' + targetSpot.name + '」了。');
+    gotoSpotId = targetSpot.id;
+    const extra = words.join(' ').slice(0, 120);
+    gotoLabel = '走到「' + targetSpot.name + '」' + (extra ? '，' + extra : '');
+  }
+
+  const action = legalActions(previous).find(item => item.id === normalized);
+  if (!action) throw Error('这一步不能这么做，刷新一下看看现在能做什么。');
+  const actionLabel = gotoLabel || (freeText ? `${action.label}——${freeText}` : action.label);
+
+  const state = copyForAction(previous);
+  state.clock = readClock(state.clock);
+  state.clues ??= clueList(state.flags);
+  // 每个已结算回合每席恰有一步。旧档无全量 moves，不能用只留 20 轮的 log。
+  if (!state.moveCounts) state.rollCountFrom = state.round;
+  state.moveCounts ??= Object.fromEntries(state.players.map(p => [p.name, Math.max(0, state.round - 1)]));
+  Object.assign(state, bindArt(state));
+  const seat = state.current;
+  const player = state.players[seat];
+  if (gotoSpotId) player.spot = gotoSpotId;
+  const events = [`${player.name}：${actionLabel}`];
+
+  if (normalized === 'finish') {
+    if (player.role !== 'human') throw Error('收局只有你能点。');
+    const judge = entry?.slot === 'finish' && entry.payload === 'verdict';
+    const label = judge ? '收手，请裁判照剧本判定这一局的成败' : '就此收手，这一局散了';
+    const acts = [{ seat, name: player.name, label }];
+    state.seq = (state.seq ?? 0) + 1;
+    if (!judge) {
+      settleQuests(state, [], events);
+      await finishGame(state, events);
+      state.ending = '这一局就此散了。线索、地图和画过的图都还留着。';
+      state.message = '这一局散了。';
+      state.narrative = [state.narrative, '—— 就此收手。'].filter(Boolean).join('\n\n');
+      state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: [] }].slice(-20);
+      await writeTurnLog(state, acts, state.narrative, ['收局：散了，未判成败']);
+      return { state, events: [...events, '收局：这一局散了，没做结算'] };
+    }
+    try {
+      const detailLevel = state.gmDetail ?? currentDetail();
+      const gm = await judgeTurn(state, acts, detailLevel, true);
+      // 结局只结算证据、任务、称谓和掷骰，不额外增删背包、状态或体力。
+      applyGmEffects(state, { ...gm, finishing: true, hp: [], items: [], status: [] }, events);
+      state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
+      state.scene = gm.scene;
+      state.npcLines = gm.npcLines;
+      // 插图提示词另调一次，模型和提示词都与裁判分开；失败不影响这一轮。
+      state.artPrompt = await drawFor(state, acts, state.scene);
+      state.ending = gm.ending || '这一局到此收手。';
+      state.message = gm.recap || '这一局收尾了。';
+      await finishGame(state, events, gm);
+      state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: state.npcLines ?? [] }].slice(-20);
+      await writeTurnLog(state, acts, state.narrative, ['收局：照剧本判定'], state.lastUsage);
+      return { state, events: [...events, '收局：裁判照剧本写了结尾'] };
+    } catch (error) {
+      settleQuests(state, [], events);
+      await finishGame(state, events);
+      state.ending = '这一局到此收手。裁判这回没应答（' + String(error?.message ?? error).slice(0, 60) + '），成败没判。';
+      state.message = '收尾时裁判没应答，这一局就这么散了。';
+      return { state, events: [...events, '收局：裁判没应答，直接散了'] };
+    }
+  }
+
+  if (normalized.startsWith('move-')) {
+    const dir = normalized.slice('move-'.length);
+    const to = roomsOf(state)[player.room]?.exits?.[dir];
+    if (!to) throw Error('这里没有那个出口。');
+    player.room = to;
+    // 换屋之后上一间屋的那块不算数了：落到新屋的入口块，没有就空着。
+    player.spot = entrySpot(state, to);
+    events.push(`${player.name}走到了${roomsOf(state)[to].name}`);
+  }
+
+  if (normalized === 'assist') {
+    const mate = state.players.find((p, seat) => seat !== state.current && p.room === player.room);
+    if (!mate) throw Error('身边没别人，插不上手。');
+    state.assist = { round: state.round, seat, name: player.name, target: mate.name };
+    events.push(`${player.name}给${mate.name}打下手`);
+  }
+
+  if (rawId.startsWith('act-')) {
+    const target = rawId.startsWith('act-npc-')
+      ? npcsOf(state)[rawId.slice('act-npc-'.length)]
+      : state.players[Number(rawId.slice('act-player-'.length))];
+    if (!target) throw Error('这里没有那个人。');
+    events.push(`${player.name}动起手来，冲着${target.name}`);
+    events.push('（动手要过裁判判定，成败和后果由这一轮结算说了算）');
+  }
+
+  state.seq = (state.seq ?? 0) + 1;
+  state.pending = [...state.pending.filter(a => a.seat !== seat), { seat, name: player.name, action: rawId, label: actionLabel, ...(gotoSpotId ? { gotoSpotId } : {}) }];
+
+  if (state.pending.length < state.players.length) {
+    state.current = nextSeat(state);
+    state.message = `轮到 ${state.players[state.current].name}。`;
+    return { state, events };
+  }
+
+  // 两位都交完了：这一轮交给裁判写。
+  const acts = state.pending;
+  state.pending = [];
+  state.current = 0;
+
+  const detail = [];
+  try {
+    const detailLevel = state.gmDetail ?? currentDetail();
+    const gm = fillGmTokens(await judgeTurn(state, acts, detailLevel), state);
+    applyGmEffects(state, gm, detail, state.assist ?? null);
+    detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
+    detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
+    state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
+    if (Array.isArray(state.gmSceneLog) && state.gmSceneLog.length) {
+      state.narrative = [state.narrative, ...state.gmSceneLog.slice(-3)].filter(Boolean).join('\n\n');
+      state.gmSceneLog = [];
+    }
+    state.scene = gm.scene;
+    state.clock = readClock(gm.clock, state.clock);
+    state.npcLines = gm.npcLines;
+    // 插图提示词由另一次调用生成（可用另一个模型），页面上点了「画一张」才真去出图。
+    state.artPrompt = await drawFor(state, acts, gm.scene);
+    state.message = gm.recap || '这一轮结算完了。';
+    if (!gm.parsed) {
+      detail.push('（裁判这次没按格式回，整段当场面处理）');
+    }
+  } catch (error) {
+    // 平台保留上一次成功提交的快照，暂停鲸席，等待手动重试。
+    throw Error('裁判没应答，本轮未结算，请重试：' + String(error?.message ?? error).slice(0, 120));
+  }
+
+  delete state.gmError;
+  for (const a of acts) state.moveCounts[a.name] = (state.moveCounts[a.name] ?? 0) + 1;
+  state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: state.npcLines ?? [] }].slice(-20);
+  state.assist = null;
+  state.round += 1;
+  for (const p of state.players) {
+    if (Array.isArray(p.status)) p.status = p.status.filter(item => {
+      if (!item.until || item.until >= state.round) return true;
+      state.gmChanges.push(`${p.name} 不再「${item.name}」`);
+      return false;
+    });
+  }
+  await writeTurnLog(state, acts, state.narrative, detail, state.lastUsage);
+  events.push(...detail);
+  return { state, events };
+}
+
+// ---------- 公开盘面 ----------
+
+export function view(state) {
+  checkRules(state);
+  if (state.phase === 'lobby') return lobbyView(state);
+  const sc = scenarioFor(state);
+  const player = state.players[state.current];
+  const row = roomsOf(state);
+  const quests = questList(state, sc);
+  const room = row[player.room];
+  const players = state.players.map((p, seat) => ({
+    seat,
+    role: p.role,
+    name: p.name,
+    hp: p.hp,
+    maxHp: p.maxHp,
+    room: p.room,
+    roomName: row[p.room]?.name ?? p.room,
+    stats: playerStats(p),
+    inventory: [...p.inventory],
+    titles: [...(p.titles ?? [])],
+    status: (p.status ?? []).map(item => ({ ...item })),
+    gold: p.gold,
+    spot: p.spot ?? null,
+  }));
+  return {
+    board: {
+      worldId: state.worldId ?? '',
+      scenario: { id: sc.id, title: sc.title, hook: sc.hook, goals: sc.goals, unlimited: sc.id === 'unlimited' },
+      quests,
+      questsAllClosed: quests.length > 0 && quests.every(q => ['done', 'failed'].includes(q.state)),
+      readyToEnd: state.readyToEnd === true,
+      readyReason: state.readyReason ?? '',
+      endTone: state.endTone ?? '',
+      summary: state.summary ? structuredClone(state.summary) : null,
+      itemMeta: structuredClone(state.itemMeta ?? {}),
+      room: {
+        id: player.room,
+        name: room.name,
+        description: room.description,
+        tags: [...(room.tags ?? [])],
+        spots: spotsHere(state, room, player.room),
+        exits: Object.entries(room.exits).map(([dir, to]) => ({
+          dir,
+          label: dirLabels[dir] ?? dir,
+          to,
+          toName: row[to]?.name ?? to,
+        })),
+      },
+      npcsHere: Object.entries(npcsOf(state)).filter(([, n]) => n.room === player.room)
+        .map(([id, n]) => ({ id, name: n.name, desc: n.desc })),
+      narrative: fillTokens(state.narrative || sc.opening, state),
+      scene: state.scene ?? '',
+      npcLines: [...(state.npcLines ?? [])],
+      gmDetail: state.gmDetail ?? currentDetail(),
+      usage: state.usage ? structuredClone(state.usage) : null,
+      history: (state.log ?? []).slice(-12).map(entry => ({ round: entry.round, narrative: fillTokens(entry.narrative, state), acts: entry.acts.map(a => `${a.name}：${a.label}`) })),
+      flags: { ...state.flags },
+      pending: state.pending.map(a => ({ name: a.name, label: a.label })),
+      assist: state.assist ?? null,
+      ending: state.ending,
+      artPrompt: state.artPrompt ?? '',
+      artKey: bindArt(state).artKey,
+      worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) } })),
+      rooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), spots: spotsHere(state, r, id) })),
+      gmNotes: [...(state.gmNotes ?? [])].filter(t => !String(t).startsWith('写法：')).slice(-8),
+      asks: [...(state.asks ?? [])].slice(-6),
+      gmSaid: [...(state.gmSaid ?? [])].slice(-4),
+      gmError: state.gmError ?? '',
+    },
+    players,
+    current: state.current,
+    clock: readClock(state.clock),
+    round: state.round,
+    rounds: null,
+    finished: state.finished,
+    phase: state.finished ? 'finished' : 'table',
+    tableHint: state.tableHint,
+    actions: state.finished ? [] : legalActions(state),
+    rankings: [],
+    message: state.message || '',
+    seq: state.seq ?? 0,
+  };
+}
+
+// ---------- 给 AI 席（桌上那位玩家）看的 ----------
+
+export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
+  if (desk.phase === 'lobby') return { 状态: '等待真人选择剧本' };
+  const me = desk.players[seat];
+  const other = desk.players.find(p => p.seat !== seat);
+  const acts = (desk.board?.pending ?? []).map(a => `${a.name}：${a.label}`);
+  const roaming = desk.board?.scenario?.unlimited === true;
+  const base = {
+    ...((desk.tableHint ?? readGameConfig().tableHint) === false ? {} : {
+      戏里: `这是一局虚构的文字跑团，你在戏里就是${me?.name ?? '桌上的这位'}。不必提游戏、规则、模型这些事本身；除非他们明说要跳出戏，那就陪着聊。`,
+    }),
+    座次: desk.players.map(p => `${p.seat}号 ${p.name}（${p.role === 'whale' ? '你' : p.role === 'human' ? '真人' : '内置'}）`),
+    规则: '合作跑团。你和另一位玩家各走一步算一轮，两步交齐后裁判才写这一轮的场面。你只决定自己这一步做什么；别替对方决定，也别在桌面外补设定。' + (roaming ? '这一局是漫游档，没有案子要破，也没有进度要追。' : ''),
+    回合: desk.round,
+    我在这: { 名字: me?.name, 位置: me?.roomName, HP: `${me?.hp}/${me?.maxHp}`, 物品: me?.inventory },
+    对方: other ? { 名字: other.name, 位置: other.roomName, HP: `${other.hp}/${other.maxHp}`, 物品: other.inventory } : null,
+    这一轮已经交了: acts.length ? acts : '（还没有，你先走也行）',
+    最近场面: desk.board?.narrative,
+    已知线索: desk.board?.flags ?? {},
+    出口: desk.board?.room?.exits?.map(e => `${e.label}→${e.toName}`),
+    同屋的人: (desk.board?.npcsHere ?? []).map(n => n.name),
+    屋内分区: (desk.board?.room?.spots ?? []).map(s => s.name + (s.who?.length ? '（' + s.who.join('、') + '）' : '')),
+    团队总结: desk.board?.summary ?? undefined,
+    结局: desk.finished ? desk.board?.ending || '已结束' : undefined,
+  };
+  // 桌边说话轮（chat / postgame）：不给动作清单，不催推进，只回一句话。
+  if (mode !== 'turn') {
+    return {
+      ...base,
+      这一轮: mode === 'postgame' ? '这局已经结束，桌上的人在闲聊。' : '桌边有人在跟你说话。',
+      怎么回: '整条回复只有一个 JSON 对象，形如 {"say":"你要说的话"}；不想说就返回 {}。前后不要写任何解释，不要用代码块包起来，不要交第二个对象。话里若要转述别人说的原话，用「」括起来，不要用英文双引号——那是英文 JSON 的引号，写进去这段就坏了。这轮没有动作可交，不用挑动词、不用推进剧情，也别给同伴派下一步该干什么；动作清单这一轮不存在，别提它。',
+    };
+  }
+  return {
+    ...base,
+    可选动作: (desk.actions ?? []).filter(item => item.id !== 'finish').map(item => item.id + '｜' + item.label),
+    请这样回: '{"action":"<可选动作里的一个 id，原样抄>","say":"<可选：只对同伴说的一句，会进桌聊>"}。整条回复只有这一个 JSON 对象，前后不加解释、不用代码块；说话里要引用原话就用「」，别写英文双引号。',
+    动作写法: '只交现有动作 id，不加补充文字。桌聊只用于同伴交流。',
+    动词: `你和${other?.name ?? `对方`}用的是同一套动词：察看、搜查、听、走（move-方向）、搭话（talk-某人）、动手（act-某人）、协助、做点别的（free）、等一等。别跳过这套自己讲故事。`,
+    ...(roaming ? { 漫游档: '这里没有案子要破。可以挑「等一等」或「做点别的」，只写你在干嘛、说两句闲话；不必每轮都推剧情，可以陪同伴随便走走。' } : {}),
+  };
+}
+
+export function modelActions(desk, { seat = desk.current } = {}) {
+  if (seat !== desk.current) return null;
+  return null;
+}
+
+export function bot() {
+  return null;
+}

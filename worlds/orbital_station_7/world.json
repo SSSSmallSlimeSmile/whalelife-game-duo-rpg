@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "orbital_station_7",
+  "title": "轨道站·第七码头",
+  "summary": "低轨补给中转站，封港夜里的幽灵休眠舱与篡改日志。",
+  "startingRoom": "docking_bay",
+  "attireEra": "near-future low-orbit space station, brushed alloy panels, utility jumpsuits, cold fluorescent and amber warning lights",
+  "seeds": {
+    "human": {
+      "name": "小幽",
+      "hp": 22,
+      "stats": {
+        "力": 12,
+        "敏": 11,
+        "智": 13,
+        "感": 10,
+        "魅": 9
+      },
+      "inventory": [
+        "磁力扳手",
+        "强光手电",
+        "临时访客卡"
+      ],
+      "gold": 15
+    },
+    "whale": {
+      "name": "勘",
+      "hp": 18,
+      "stats": {
+        "力": 8,
+        "敏": 13,
+        "智": 14,
+        "感": 12,
+        "魅": 9
+      },
+      "inventory": [
+        "便携终端",
+        "电路解码器",
+        "应急密封胶"
+      ],
+      "gold": 12
+    }
+  }
+}

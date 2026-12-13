@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "village",
+  "title": "柳谷",
+  "summary": "雨夜的柳谷，锁住的羊圈和一场不寻常的狩猎。",
+  "startingRoom": "tavern",
+  "attireEra": "medieval 14th century European fantasy village",
+  "art": {
+    "style": "anireal",
+    "lighting": "auto",
+    "steps": 30,
+    "cfg": 4.5,
+    "sampler": "er_sde",
+    "scheduler": "beta",
+    "modelHint": "anima-aesthetic-v1.1.safetensors",
+    "loras": [
+      "anima-highres-aesthetic-boost 0.8",
+      "ANIFR_V1.2_Pb 1.0"
+    ],
+    "note": "三段英文散文喂，别堆 tag"
+  },
+  "startRoomLabels": {
+    "temple": "神庙",
+    "village_gate": "村口"
+  },
+  "seeds": {
+    "human": {
+      "name": "小幽",
+      "hp": 22,
+      "stats": {
+        "力": 12,
+        "敏": 11,
+        "智": 13,
+        "感": 9,
+        "魅": 8
+      },
+      "inventory": [
+        "火把",
+        "麻绳",
+        "匕首"
+      ],
+      "gold": 15
+    },
+    "whale": {
+      "name": "勘",
+      "hp": 18,
+      "stats": {
+        "力": 8,
+        "敏": 12,
+        "智": 14,
+        "感": 11,
+        "魅": 9
+      },
+      "inventory": [
+        "草药包",
+        "骰子",
+        "小刀",
+        "油灯"
+      ],
+      "gold": 12
+    }
+  }
+}

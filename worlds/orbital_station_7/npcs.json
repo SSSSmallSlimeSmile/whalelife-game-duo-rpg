@@ -1,0 +1,38 @@
+{
+  "warden": {
+    "legacyId": "warden_lin",
+    "name": "林值班长",
+    "home": {
+      "map": "orbital_station_7",
+      "room": "corridor"
+    },
+    "desc": "四十多岁，深灰勤务服袖口磨起了毛边，左眉骨有一道旧疤，眼下挂着浓重的黑眼圈。",
+    "tone": "言简意赅，只回答被直接问到的部分，对站内规章和门禁权限记得一清二楚。",
+    "defaultSpot": "console",
+    "look": "tired woman duty warden in a worn dark-grey orbital utility uniform, close-cropped black hair, thin scar across left eyebrow"
+  },
+  "tech": {
+    "legacyId": "tech_zhou",
+    "name": "周工",
+    "home": {
+      "map": "orbital_station_7",
+      "room": "cargo_hold"
+    },
+    "desc": "年轻的维保工程师，连体工装裤膝盖上沾着黑色润滑油，脖子上挂着副护目镜，手指总在敲平板边缘。",
+    "tone": "语速快，有点神经质，一提到货舱夜班记录就下意识摸后颈。",
+    "defaultSpot": "manifest_rack",
+    "look": "lean young male orbital technician in oil-stained orange-grey coveralls, safety goggles around neck, messy hair"
+  },
+  "medic": {
+    "legacyId": "medic_su",
+    "name": "苏医生",
+    "home": {
+      "map": "orbital_station_7",
+      "room": "med_bay"
+    },
+    "desc": "驻站随船医师，白大褂外面套着防静电马甲，金丝眼镜后的眼神冷静又带着几分疏离。",
+    "tone": "温和客气但滴水不漏，习惯用医学术语挡开敏感追问。",
+    "defaultSpot": "bio_scanner",
+    "look": "composed female station doctor in a white lab coat over a dark anti-static vest, thin-rimmed glasses, tied-back hair"
+  }
+}

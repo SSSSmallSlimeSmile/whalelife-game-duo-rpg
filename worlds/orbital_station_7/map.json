@@ -1,0 +1,139 @@
+{
+  "genericOpening": "对接舱。气闸边的黄色警戒线已经磨得发白，通风口送出带着臭氧味的冷气，头顶灯管低低嗡鸣。",
+  "rooms": {
+    "docking_bay": {
+      "name": "七号对接舱",
+      "description": "圆筒形金属舱壁上布满铆接检修板，主气闸门紧闭着，地板上留着一道湿漉漉的拖痕。",
+      "tags": [
+        "气闸门",
+        "黄色警戒线",
+        "拖痕",
+        "冷光"
+      ],
+      "exits": {
+        "east": "corridor"
+      },
+      "spots": [
+        {
+          "id": "airlock",
+          "name": "主气闸门",
+          "dir": "n",
+          "note": "压力表指针停在零位，指示灯每隔三秒闪一次红光"
+        },
+        {
+          "id": "locker",
+          "name": "勤务储物柜",
+          "dir": "w",
+          "note": "三号柜门虚掩着，锁舌上有新刮出的金属亮痕"
+        }
+      ],
+      "art": [
+        "Inside a cylindrical orbital docking bay with brushed aluminum panels riveted in horizontal bands and worn yellow floor markings",
+        "a heavy circular airlock hatch at the far bulkhead beside open utility lockers and coiled umbilical hoses",
+        "harsh white fluorescent strips overhead contrasting with a pulsing red warning light in the shadows"
+      ],
+      "light": "cold overhead fluorescent strips and a slow red airlock warning pulse"
+    },
+    "corridor": {
+      "name": "主环连接廊",
+      "description": "弧形走廊顺着站体微微上翘，透明观察窗外悬着半颗蓝白色的地球，值班台后的全息屏正跳着雪花。",
+      "tags": [
+        "观察窗",
+        "值班台",
+        "全息屏",
+        "管线"
+      ],
+      "exits": {
+        "west": "docking_bay",
+        "east": "cargo_hold",
+        "up": "med_bay"
+      },
+      "spots": [
+        {
+          "id": "console",
+          "name": "值班终端台",
+          "dir": "n",
+          "note": "控制台边缘粘着半张撕碎的纸质交接单"
+        },
+        {
+          "id": "viewport",
+          "name": "弧形观察窗",
+          "dir": "s",
+          "note": "厚玻璃内角凝着一圈细小的冰晶"
+        }
+      ],
+      "art": [
+        "A curved orbital station corridor lined with exposed conduit pipes and reinforced viewport windows overlooking Earth",
+        "a compact security duty desk with glowing amber monitors, bulkhead hatches, and recessed handholds along the walls",
+        "cool blue Earthshine streaming through the viewport mixed with warm amber console glow"
+      ],
+      "light": "blue Earthshine from viewports mixed with amber terminal glow"
+    },
+    "cargo_hold": {
+      "name": "低重力货舱",
+      "description": "两排高耸的集装箱用磁力网固定在甲板上，角落里多出一具没有涂装编号的银灰色休眠舱。",
+      "tags": [
+        "集装箱",
+        "磁力网",
+        "休眠舱",
+        "冷雾"
+      ],
+      "exits": {
+        "west": "corridor"
+      },
+      "spots": [
+        {
+          "id": "cryo_pod",
+          "name": "无编号休眠舱",
+          "dir": "e",
+          "note": "观察窗蒙着白霜，内侧有几道急促的指抓划痕"
+        },
+        {
+          "id": "manifest_rack",
+          "name": "货单扫描架",
+          "dir": "nw",
+          "note": "电子货单显示本舱配额已满，却少算了这一件"
+        }
+      ],
+      "art": [
+        "A cavernous low-gravity orbital cargo hold with ribbed steel trusses and cargo containers strapped under magnetic netting",
+        "an unmarked silver cryogenic sleep pod resting in the corner with frost clinging to its small glass visor",
+        "dim industrial spotlights casting long sharp shadows across grated metal deck plates"
+      ],
+      "light": "dim overhead industrial spotlights with cool mist around the cryo pod"
+    },
+    "med_bay": {
+      "name": "上层医务舱",
+      "description": "白色抗菌隔板隔出两张折叠诊疗床，药柜玻璃门锁着，空气里飘着淡淡的酒精和镇静剂气味。",
+      "tags": [
+        "诊疗床",
+        "药柜",
+        "监测仪",
+        "酒精味"
+      ],
+      "exits": {
+        "down": "corridor"
+      },
+      "spots": [
+        {
+          "id": "med_cabinet",
+          "name": "低温药剂柜",
+          "dir": "n",
+          "note": "柜门电子锁显示十分钟前刚被刷开过"
+        },
+        {
+          "id": "bio_scanner",
+          "name": "生命体征仪",
+          "dir": "e",
+          "note": "屏幕缓存里还留着一条未清空的异常心率曲线"
+        }
+      ],
+      "art": [
+        "A compact near-future orbital infirmary with clean white modular wall panels and a ladder hatch leading down",
+        "two narrow fold-out medical beds, a locked glass-front pharmacy cabinet, and a glowing vital signs monitor",
+        "sterile pale-blue medical lighting illuminating stainless steel instruments on a tray"
+      ],
+      "light": "sterile pale-blue overhead medical panels"
+    }
+  }
+}

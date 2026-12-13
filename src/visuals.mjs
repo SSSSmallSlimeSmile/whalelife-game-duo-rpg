@@ -1,0 +1,518 @@
+// Copyright (c) 2026 iinukami and contributors.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rooms } from './world.mjs';
+
+export { drawImage, geminiProviders, workflowFile, IP_WORKFLOW } from './art-backends.mjs';
+export const roomIds = Object.keys(rooms);
+
+export const DEFAULT_VISUALS = {
+  "style": "anime",
+  "attireEra": "medieval 14th century European fantasy village",
+  "attireMode": "period",
+  "players": {
+    "human": {
+      "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
+      "attire": "auto",
+      "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
+      "attireModern": "dark grey zipped jacket, black jeans, worn sneakers",
+      "seed": 111111
+    },
+    "whale": {
+      "look": "woman in her late twenties, black hair in a short blunt bob cut at the jawline, a faint crimson streak through the left fringe, red eyes, faint knowing half-smile, mature features, sharp jawline, slim",
+      "attire": "auto",
+      "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
+      "attireModern": "grey long wool coat, black turtleneck sweater, dark pleated skirt, black ankle boots",
+      "seed": 222222
+    }
+  },
+  "npcs": {
+    "marta_innkeeper": {
+      "look": "woman in her fifties, plump, grey-streaked bun, flour-stained apron, shrewd eyes"
+    },
+    "sera_stranger": {
+      "look": "hooded traveller, face half in shadow, worn cloak, foreign silver clasp"
+    },
+    "tobias_blacksmith": {
+      "look": "huge burly blacksmith, soot-black arms, burn scars on both hands, leather apron"
+    },
+    "elder_morris": {
+      "look": "stooped old elder, long white beard, gnarled oak staff, patched wool robe"
+    },
+    "captain_aldric": {
+      "look": "weathered ex-soldier, short cropped grey hair, old legion badge, limp, chainmail under tabard"
+    }
+  }
+};
+
+// 视觉卡按角色槽存，不按名字存：玩家改了名字，卡和肖像都还在。
+export const ROLE_KEYS = ['human', 'whale'];
+// 旧版文件用玩家名当键，读取时按这个顺序落到角色槽上。
+const LEGACY_KEYS = ['小幽', '勘'];
+
+/** 名字 → 角色槽。seats 是这一局两人的名字，形如 { human: '小幽', whale: '勘' }。 */
+export function roleOf(name, seats = {}) {
+  const n = String(name ?? '').trim();
+  if (!n) return '';
+  if (ROLE_KEYS.includes(n)) return n;
+  for (const role of ROLE_KEYS) {
+    if (n === String(seats?.[role] ?? '').trim()) return role;
+  }
+  const legacy = LEGACY_KEYS.indexOf(n);
+  return legacy >= 0 ? ROLE_KEYS[legacy] : '';
+}
+
+/** 取某人的视觉卡：先按角色槽，再退回按名字（兼容旧文件）。 */
+export function playerCard(cards, who, seats = {}) {
+  const role = roleOf(who, seats);
+  const byRole = role ? cards?.players?.[role] : null;
+  return byRole ?? cards?.players?.[String(who ?? '').trim()] ?? null;
+}
+
+/** 把角色槽的卡摊回「名字 → 卡」，给只认名字的旧代码用。 */
+export function namedPlayers(cards, seats = {}) {
+  const out = {};
+  for (const [index, role] of ROLE_KEYS.entries()) {
+    const card = cards?.players?.[role];
+    if (!card) continue;
+    // 没给名字时退回旧名，只认名字的老代码路径照样查得到卡。
+    const name = String(seats?.[role] ?? '').trim() || LEGACY_KEYS[index] || role;
+    out[name] = card;
+  }
+  return out;
+}
+const pathOf = dir => join(dir instanceof URL ? fileURLToPath(dir) : dir, 'visuals.json');
+const validSeed = seed => Number.isInteger(seed) && seed >= 100000 && seed <= 999999999;
+const validPortrait = value => typeof value === 'string' && /^[a-z0-9_-]{1,32}\.(png|jpe?g|webp)$/.test(value);
+const validAttireText = text => typeof text === 'string' && text.trim().length >= 3 && text.trim().length <= 200
+  && /[a-z]/i.test(text) && !/[^\x20-\x7e\s]/.test(text);
+const validLook = look => typeof look === 'string' && look.trim().length >= 10 && look.trim().length <= 400
+  && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look);
+
+/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
+export function normalizeVisuals(raw) {
+  const result = structuredClone(DEFAULT_VISUALS);
+  if (['period', 'modern'].includes(raw?.attireMode)) result.attireMode = raw.attireMode;
+  // 世界包可以带自己的时代：别让卡上的中世纪一直压着它。
+  if (validAttireText(raw?.attireEra)) result.attireEra = raw.attireEra.trim();
+  // 新文件用角色槽当键；旧文件用玩家名，按顺序落到 human / whale。
+  const rawCards = raw?.players && typeof raw.players === 'object' ? raw.players : {};
+  for (const role of ROLE_KEYS) {
+    const value = rawCards[role] ?? rawCards[LEGACY_KEYS[ROLE_KEYS.indexOf(role)]];
+    const card = result.players[role];
+    if (!value || typeof value !== 'object') continue;
+    if (validLook(value.look)) card.look = value.look.trim();
+    if (['auto', 'period', 'modern'].includes(value.attire)) card.attire = value.attire;
+    if (validAttireText(value.attirePeriod)) card.attirePeriod = value.attirePeriod.trim();
+    if (validAttireText(value.attireModern)) card.attireModern = value.attireModern.trim();
+    // 留空的固定种子不写入文件，每次出图重新抽取。
+    if (!Object.hasOwn(value, 'seed')) delete card.seed;
+    else if (validSeed(value.seed)) card.seed = value.seed;
+    // 形象图另作参考输入，不把路径写进提示词。
+    if (validPortrait(value.portrait)) card.portrait = value.portrait;
+    else delete card.portrait;
+  }
+  for (const [id, card] of Object.entries(result.npcs)) {
+    const look = raw?.npcs?.[id]?.look;
+    if (typeof look === 'string' && look.trim()) card.look = look;
+  }
+  return result;
+}
+
+export async function readVisuals(dir) {
+  try {
+    return normalizeVisuals(JSON.parse(await readFile(pathOf(dir), 'utf8')));
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    return normalizeVisuals(null);
+  }
+}
+
+export async function writeVisuals(dir, obj, signal) {
+  const cards = obj?.players;
+  if (!cards || !ROLE_KEYS.every(role => Object.hasOwn(cards, role))
+    || Object.keys(cards).some(key => !ROLE_KEYS.includes(key))) {
+    throw Error('players 必须正好有 human 和 whale 两张卡');
+  }
+  for (const name of ROLE_KEYS) {
+    const card = cards[name];
+    if (!validLook(card?.look)) throw Error(name + '的外貌（look）须为 10–400 个字符的英文短语');
+    if (!['auto', 'period', 'modern'].includes(card.attire)) throw Error(name + '的服装（attire）只能是 auto、period 或 modern');
+    for (const [field, label] of [['attirePeriod', '时代装'], ['attireModern', '现代装']]) {
+      if (Object.hasOwn(card, field) && !validAttireText(card[field])) throw Error(name + '的' + label + '描述须为 3–200 个字符的英文短语');
+    }
+    if (Object.hasOwn(card, 'seed') && !validSeed(card.seed)) throw Error(name + '的种子（seed）须为 100000–999999999 的整数');
+  }
+  const saved = await readVisuals(dir);
+  if (obj?.attireMode) saved.attireMode = normalizeVisuals({ attireMode: obj.attireMode }).attireMode;
+  saved.players = normalizeVisuals({ players: cards }).players;
+  await writeFile(pathOf(dir), JSON.stringify(saved, null, 2) + '\n', { signal });
+  return saved;
+}
+
+// 人像的构图档。尺寸跟着构图走，半身 2:3，七分身和全身拉到 3:5，不然脚会被切。
+export const FRAMES = {
+  upper: { label: '半身', text: 'upper body', height: 1216 },
+  cowboy: { label: '七分身', text: 'cowboy shot, from head to mid-thigh', height: 1408 },
+  full: { label: '全身', text: 'full body, head to toe, full figure visible', height: 1408 },
+  // 其它：不锁构图，画面按那句描述走。画幅跟半身一样，不然留一堆空。
+  free: { label: '其它', text: 'free composition, framing follows the description, no fixed crop', height: 1216 },
+};
+
+export const SHOTS = {
+  scene: { width: 1216, height: 832, framing: 'wide establishing shot, environmental storytelling, depth of field' },
+  closeup: { width: 1024, height: 1024, framing: 'extreme close-up, macro, sharp focus on object detail' },
+  portrait: { width: 832, height: 1216, framing: 'character portrait, upper body, detailed costume, shallow depth of field' },
+  group: { width: 1216, height: 832, framing: 'single scene, one continuous background, everyone sharing the same frame, medium shot' },
+  // 旧存档与旧前端还叫 duo，读的时候并到 group。
+  duo: { width: 1216, height: 832, framing: 'single scene, one continuous background, everyone sharing the same frame, medium shot' },
+};
+
+// 互动的档：跟人像的构图一样，人数由前端挑。
+export const PARTIES = {
+  solo: { label: '单人' },
+  two: { label: '双人' },
+  three: { label: '三人' },
+  all: { label: '其它' },
+};
+
+const STYLE_PREFIX = 'masterpiece, high quality anime illustration, detailed background art, expressive lighting';
+
+// 画风档：写进正向前缀，也给出一段负向词。retro 就是原来那套老词，留着当对照。
+export const ART_STYLES = {
+  modern: {
+    label: '新番',
+    prefix: 'masterpiece, best quality, modern anime key visual, clean crisp lineart, cel shading, 2020s anime style, vivid colors, detailed background art',
+    negative: 'retro anime, 90s anime, flat color, washed out, faded colors, lowres',
+  },
+  realistic: {
+    label: '半写实动漫',
+    prefix: 'masterpiece, best quality, anime key visual, 2.5D anime illustration, stylised anime face with visible clean lineart, cel-shaded skin with soft gradients, expressive large anime eyes, painted textured background, 2020s anime movie still',
+    negative: 'photorealistic, 3d render, cgi, live action, real human face, realistic photograph, plastic skin, doll, figurine, glossy skin, waxy skin, uncanny valley, chibi',
+  },
+  pencil: {
+    label: '铅笔淡彩',
+    prefix: 'soft pencil sketch, muted watercolour wash, fine hatching, textured paper, gentle linework, delicate shading',
+    negative: 'photorealistic, cgi, 3d render, glossy, saturated colors, cel shading',
+  },
+  anireal: {
+    label: 'Anireal 胶片',
+    prefix: 'A cinematic anime film still, painted with semi-realistic detail, rich painterly texture',
+    negative: 'photorealistic, 3d render, cgi, live action, plastic skin, waxy skin, flat color, retro anime, 90s anime, oversaturated',
+  },
+  retro: {
+    label: '古早动画',
+    prefix: STYLE_PREFIX,
+    negative: '',
+  },
+};
+export const DEFAULT_STYLE = 'modern';
+
+// 光影档：接在提示词末尾。auto 按房间给个基础光。
+export const ART_LIGHTING = {
+  auto: { label: '跟随场面', text: '' },
+  daylight: { label: '自然日光', text: 'soft natural daylight, gentle shadows' },
+  candle: { label: '烛火暖光', text: 'warm candlelight and hearth glow, amber tones, soft shadow falloff' },
+  moonlight: { label: '月夜冷光', text: 'cold moonlight, blue night palette, deep shadows' },
+  overcast: { label: '阴雨灰', text: 'overcast grey light, rainy haze, muted low contrast' },
+  backlight: { label: '高反差逆光', text: 'strong backlight, rim light, high contrast' },
+};
+export const DEFAULT_LIGHTING = 'auto';
+
+const AUTO_LIGHT = {
+  tavern: 'warm candlelight and hearth glow, amber tones',
+  cellar: 'dim lantern light, deep shadows',
+  street: 'soft overcast daylight, damp cobblestones',
+  market: 'soft natural daylight',
+  blacksmith: 'orange forge glow, drifting sparks, warm high contrast',
+  temple: 'cool light from high windows, soft haze',
+  village_gate: 'soft natural daylight',
+  forest_path: 'dappled forest light, green shade',
+};
+function lightOf(lighting, room) {
+  const def = ART_LIGHTING[lighting];
+  if (def && def.text) return def.text;
+  return AUTO_LIGHT[room] ?? 'soft natural daylight';
+}
+const moods = new Map([
+  ['smile', 'soft warm smile, eyes crinkled'],
+  ['gaze', 'steady quiet gaze at the viewer'],
+  ['calm', 'calm composed expression'],
+  ['tired', 'tired, faint shadows under the eyes'],
+  ['alert', 'alert guarded expression, brows slightly drawn'],
+  ['laugh', 'breaking into a laugh, teeth showing'],
+  ['reach', 'reaching out a hand toward the other, arm extended'],
+  ['turn', 'turning away, looking back over the shoulder'],
+  ['walk', 'walking side by side, mid stride'],
+  ['hand', 'offering something in an open palm'],
+  ['bow', 'head lowered, listening closely'],
+  ['arms', 'arms folded, leaning against a wall'],
+  ['look_up', 'looking up, hair falling back from the face'],
+]);
+
+export function faceMood(mood, custom) {
+  return !String(custom ?? '').trim() && moods.has(mood) ? mood : '';
+}
+
+/** 自定义短语：只留 ASCII，去掉会搅乱提示词的标点。 */
+export function moodText(mood, custom) {
+  let free = String(custom ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/[\[\]{}():|]/g, ' ').replace(/\s+/g, ' ').trim();
+  // 按逗号收口，别把最后一个短语切成半截（close con）。
+  if (free.length > 200) free = free.slice(0, Math.max(free.lastIndexOf(',', 200), 80)).trim();
+  if (free.length >= 3) return free;
+  return moods.get(mood) ?? '';
+}
+const clothingFallback = {
+  period: 'period-accurate rustic clothing',
+  modern: 'modern casual clothes, contemporary outfit',
+};
+
+/** 这个人这一局穿哪套：卡上 auto 就跟全局默认；锁脸时强制现代装。 */
+function outfitOf(card, mode) {
+  const key = card.attire === 'auto' ? mode : card.attire;
+  const text = key === 'modern' ? card.attireModern : card.attirePeriod;
+  return { key, text: text || clothingFallback[key] };
+}
+
+export function isPortraitSubject(who, seats = {}) {
+  if (typeof who !== 'string' || !who) return false;
+  if (ROLE_KEYS.includes(who) || LEGACY_KEYS.includes(who)) return true;
+  if (roleOf(who, seats)) return true;
+  return Object.hasOwn(DEFAULT_VISUALS.npcs, who);
+}
+
+const locations = new Map([
+  ['tavern', 'inside a candlelit timber tavern, wooden mugs on the table, stone hearth'],
+  ['cellar', 'in a dim cellar with oak barrels'],
+  ['street', 'in a cobbled village street'],
+  ['market', 'among wooden market stalls'],
+  ['blacksmith', 'beside a glowing forge'],
+  ['temple', 'inside a stone temple'],
+  ['village_gate', 'beside a timber gate'],
+  ['forest_path', 'on a narrow forest path'],
+]);
+
+// 每间房的三段英文画面：地点与建筑 / 陈设与物件 / 光与氛围。
+// 中文那份 description、tags 只给文字用，喂出图模型会被剥成空白，所以另写一套。
+const ROOM_ART = {
+  tavern: [
+    'Inside a low-beamed timber tavern, the plank floor worn smooth by years of boots',
+    'long bench tables crowd the room, clay mugs and bowls left across them, a stone hearth burning against the far wall, narrow shuttered windows',
+    'firelight and lantern glow fall amber through the pipe smoke, hanging pots and stacked stools, the corners sinking into shadow',
+  ],
+  cellar: [
+    'A narrow stone cellar under the tavern, the ceiling low enough to stoop, rough masonry walls',
+    'oak barrels stacked along the wall in two rows, a thin film of dust over the lids, sacks and crates pushed into the far corner',
+    'a single lantern hangs from a beam, its light not reaching the far end, cold damp air curling along the floor',
+  ],
+  street: [
+    'A cobbled village street between two rows of low timber-framed houses, slate roofs leaning in',
+    'flagstones polished by generations of feet, wooden shutters, a rain barrel under the eaves, a timber gate visible far to the north',
+    'overcast daylight, wet stone catching a pale sheen, smoke rising from chimneys, muted green and grey palette',
+  ],
+  market: [
+    'An open market square ringed by timber stalls, awnings furled against the weather',
+    'empty trestle tables standing in rows, trampled cabbage leaves and straw underfoot, crates and barrels stacked behind the stalls',
+    'flat grey daylight, the square quiet and waiting, dust and loose straw drifting across the stones',
+  ],
+  blacksmith: [
+    'A low stone forge workshop open to the street, soot-black walls, a wide workbench',
+    'an anvil on a stump, tongs and hammers hung in rows, a water trough by the door, the stone floor wet and scattered with sparks',
+    'red-orange forge light and drifting sparks, heavy heat haze, the far corners in deep shadow',
+  ],
+  temple: [
+    'A small stone shrine of fitted grey blocks, columns worn round at the edges, a high narrow window',
+    'a carved effigy of the harvest goddess on the altar, a few wax candles, dry sheaves of wheat and a clay bowl of grain',
+    'candle flames stuttering in the draught, cool light from the high window, shadows shifting along the wall',
+  ],
+  village_gate: [
+    'A timber gate and palisade at the north end of the village, a wooden watchtower above it',
+    'heavy cross-braced planks, iron hinges rusted, a muddy road running out through the gate toward dark woods',
+    'overcast daylight, wind moving the treeline, the road vanishing into black pines',
+  ],
+  forest_path: [
+    'A narrow dirt path winding into old dark woodland',
+    'thick trunks close on both sides, roots across the trail, low branches drooping overhead, dead leaves underfoot',
+    'scant forest light filtering through the canopy, green shade, mist between the trunks',
+  ],
+};
+
+export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING } = {}) {
+  if (!roomIds.includes(room)) throw Error('房间不对');
+  const prefix = (ART_STYLES[style] ?? ART_STYLES[DEFAULT_STYLE]).prefix;
+  const art = ROOM_ART[room];
+  const light = lightOf(lighting, room);
+  const scrub = s => String(s ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
+  // anireal 走三段式散文：地点 / 陈设 / 光影，句号断开；指定光影时整段替换第三段。
+  if (style === 'anireal') {
+    const third = lighting === 'auto' ? art[2] : light;
+    return [prefix, art[0], art[1], third, 'The room stands empty, with no people and no lettering']
+      .map(scrub).filter(Boolean).join('. ').replace(/\.\s*\./g, '.').trim();
+  }
+  // 其余画风仍是 tag 流，但用英文那套，别再把中文丢进 CLIP。
+  return [prefix, SHOTS.scene.framing, DEFAULT_VISUALS.attireEra, ...art,
+    'empty setting, no people, no lettering', light]
+    .map(scrub).filter(Boolean).join(', ');
+}
+
+export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {} }) {
+  if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头类型不对');
+  // 旧存档和旧前端还叫 duo，一律并到 group：多人同框，不预设性别构成。
+  const shot = kind === 'duo' ? 'group' : kind;
+  const prose = style === 'anireal';
+  const cards = normalizeVisuals(visuals);
+  const prefix = (ART_STYLES[style] ?? ART_STYLES[DEFAULT_STYLE]).prefix;
+  const light = lightOf(lighting, room);
+  const frameText = (FRAMES[frame] ?? FRAMES.upper).text;
+  // 世界包为这间屋带来了自己的英文画面就优先用；柳谷那八间仍走写死的表，别把太空站画成酒馆。
+  const where = place || locations.get(room) || locations.get('tavern');
+  const background = 'rustic wooden houses in background';
+  const scrub = s => String(s ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
+  // anireal 吃整句散文：人物 / 动作 / 环境三段，段间句号。
+  // 多人同框时 look 太长会把模型带成三个人：每人只留最前面几项外貌，够定人就行。
+  const compactLook = look => {
+    const parts = String(look ?? '').split(',').map(part => part.trim()).filter(Boolean).slice(0, 5).join(', ');
+    return parts.length > 120 ? parts.slice(0, Math.max(parts.lastIndexOf(',', 110), 40)).trim() : parts;
+  };
+  const proseOf = lines => [prefix, ...lines].map(scrub).filter(Boolean).join('. ').replace(/\.\s*\./g, '.').trim();
+  let framing = SHOTS[shot].framing;
+  if (shot === 'portrait') framing = 'character portrait, ' + frameText + ', detailed costume, shallow depth of field';
+  let subject = '';
+  let expression = '';
+  let attire = clothingFallback[cards.attireMode] ?? clothingFallback.period;
+  let anchor = 'medieval village setting';
+
+  if (shot === 'portrait') {
+    if (!isPortraitSubject(who, seats)) throw Error('人像得选一个人');
+    // 名字只用来认人；卡挂在角色槽上，改名字不会把卡弄丢。
+    const player = playerCard(cards, who, seats);
+    const npc = cards.npcs[who];
+    const look = (player ?? npc)?.look;
+    if (!look) throw Error('认不出这个人，形象卡里没有他');
+    const moodLine = moodText(mood, custom);
+    if (prose) {
+      // 性别只由 look 里的词决定，不额外叠加按性别写死的 booru 计数标记。
+      const outfit = player ? outfitOf(player, cards.attireMode) : null;
+      const era = outfit?.key === 'modern' ? background : cards.attireEra;
+      // 换世界后「时代句」和「时代装」可能是同一段字，别拼两遍。
+      const eraTail = era && outfit?.text && String(outfit.text).includes(era) ? '' : era;
+      const wear = noOutfit ? '' : [outfit?.text, eraTail].filter(Boolean).join(', ');
+      return proseOf([
+        'The frame holds ' + look + (wear ? ', dressed in ' + wear : ''),
+        [frameText, frame === 'free' ? '' : 'looking at the viewer', moodLine].filter(Boolean).join(', '),
+        [where, light].filter(Boolean).join(', '),
+      ]);
+    }
+    // 形象图和旧文字卡可能冲突。锁脸时让参考图决定发色和五官。
+    if (reference && player) {
+      // 只锁脸：参考图已经裁成一张脸，衣服和场景全交给提示词，跟着 attireMode 走。
+      // look 仍然写进文字里当兜底，免得 0.4 的适配强度把发色和眼睛让掉。
+      const outfit = outfitOf(player, cards.attireMode);
+      const era = outfit.key === 'modern' ? background : cards.attireEra;
+      // 衣服交给自定义描述时，卡上那身就不再写进提示词，免得「衣服敞开」和「羊毛束腰外衣」打架。
+      const wear = noOutfit ? '' : outfit.text;
+      return [prefix, 'solo', frameText, frame === 'free' ? '' : 'looking at viewer', '(' + look + ':1.2)', moodLine,
+        wear, noOutfit ? '' : era, 'detailed fabric', light].filter(Boolean).join(', ');
+    }
+    subject = '(' + look + ':1.2)';
+    expression = moodLine;
+    if (player) {
+      // NPC 永远跟时代走，只有两位玩家能选现代装。
+      const outfit = outfitOf(player, cards.attireMode);
+      attire = outfit.text;
+      if (outfit.key === 'modern') anchor = background;
+      else if (cards.attireEra && !String(outfit.text).includes(cards.attireEra)) attire += ', ' + cards.attireEra;
+      if (noOutfit) attire = '';
+    } else {
+      attire = 'medieval rustic clothing, ' + cards.attireEra;
+    }
+  } else if (shot === 'group') {
+    const moodLine = moodText(mood, custom);
+    // 谁入画由前端一位一位挑，双人不再写死是小幽和勘。
+    const cardOf = name => playerCard(cards, name, seats) ?? cards.npcs[name] ?? null;
+    const asked = (Array.isArray(cast) && cast.length ? cast : String(who ?? '').split('+'))
+      .map(name => String(name ?? '').trim()).filter(Boolean);
+    const lineup = asked.map(cardOf).filter(Boolean);
+    // 没点名就退回原配；人数不够时从 NPC 里补，最多补到三人。
+    if (!lineup.length) for (const role of ROLE_KEYS) { const card = cards.players[role]; if (card) lineup.push(card); }
+    for (const card of Object.values(cards.npcs)) { if (lineup.length >= 3) break; if (!lineup.includes(card)) lineup.push(card); }
+    const pair = [lineup[0], lineup[1]].filter(Boolean);
+    const trio = [lineup[0], lineup[1], lineup[2]].filter(Boolean);
+    const wearOf = card => {
+      if (noOutfit || !card) return '';
+      const outfit = outfitOf(card, cards.attireMode);
+      if (outfit.key === 'modern') anchor = background;
+      return outfit.text ? ' in ' + outfit.text : '';
+    };
+    const personOf = card => {
+      const [head, ...rest] = compactLook(card.look).split(', ');
+      return head + (rest.length ? ' with ' + rest.join(', ') : '') + wearOf(card);
+    };
+    // 人数：单人 / 双人 / 三人 / 其它（不点人头）。
+    // 一律缝进同一句，模型才不会按逗号数人头；外貌压短，衣服跟衣服走。
+    const soloCard = lineup[0] ?? cards.players[ROLE_KEYS[0]];
+    if (party === 'solo' && soloCard) {
+      if (prose) {
+        return proseOf([
+          'A single figure, ' + soloCard.look + wearOf(soloCard),
+          ['medium shot', 'alone in the frame', moodLine].filter(Boolean).join(', ') + ', ' + where,
+          light,
+        ]);
+      }
+      subject = where + ', one person only, ' + compactLook(soloCard.look) + wearOf(soloCard);
+      expression = moodLine;
+      attire = '';
+    } else if (party === 'three' && trio.length === 3) {
+      if (prose) {
+        return proseOf([
+          personOf(trio[0]) + ' stands with ' + personOf(trio[1]) + ' and ' + personOf(trio[2])
+            + ', the three of them together ' + where,
+          ['medium shot', 'caught in the same moment', moodLine].filter(Boolean).join(', '),
+          light,
+        ]);
+      }
+      subject = where + ', exactly three people, ' + trio.map(personOf).join('; ') + ', standing together';
+      expression = moodLine;
+      attire = '';
+    } else if (party === 'all') {
+      // 其它：不点名。人数、面孔、衣着全交给那句描述，不塞具体的人。
+      const free = String(custom ?? '').trim();
+      const crowd = free || 'a loose gathering of villagers and travellers, nobody in particular picked out';
+      if (prose) {
+        return proseOf([
+          crowd + ', ' + where,
+          'medium shot, the group sharing one frame',
+          light,
+        ]);
+      }
+      subject = where + ', ' + crowd + ', several people, faces left undefined';
+      expression = '';
+      attire = '';
+    } else if (prose) {
+      const lead = personOf(pair[0]) + ' stands close to ' + personOf(pair[1])
+        + ', the two of them turned toward each other ' + where;
+      return proseOf([
+        lead,
+        ['medium shot', 'caught in their own exchange', moodLine].filter(Boolean).join(', '),
+        light,
+      ]);
+    } else {
+      subject = where + ', exactly two people, ' + pair.map(personOf).join('; and ') + ', turned toward each other';
+      expression = moodLine;
+    }
+  } else {
+    subject = String(artPrompt).replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900);
+    if (!/[a-z]/i.test(subject)) throw Error('这一轮裁判没给英文画面提示词，再走一步试试。');
+    if (shot === 'closeup') {
+      const objects = subject.split(/[,.;]+/).filter(part =>
+        !/\b(faces?|eyes?|heads?|portraits?|people|person|men|man|wom[ae]n|girls?|boys?|smiles?|gaze|looking)\b/i.test(part));
+      subject = 'object only, still life, ' + (objects.join(',').trim() || 'a small detail of the setting');
+    }
+  }
+  const parts = [prefix, framing, subject, expression, attire, anchor, light].filter(Boolean);
+  if (prose) return parts.map(scrub).join('. ').replace(/\.\s*\./g, '.').trim();
+  return parts.join(', ').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ');
+}

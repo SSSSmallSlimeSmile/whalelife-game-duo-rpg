@@ -1,0 +1,39 @@
+{
+  "style": "anime",
+  "attireEra": "medieval 14th century European fantasy village",
+  "attireMode": "period",
+  "players": {
+    "human": {
+      "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
+      "attire": "auto",
+      "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
+      "attireModern": "dark grey zipped jacket, black jeans, worn sneakers",
+      "seed": 111111
+    },
+    "whale": {
+      "look": "woman in her late twenties, black hair in a short blunt bob cut at the jawline, a faint crimson streak through the left fringe, red eyes, faint knowing half-smile, mature features, sharp jawline, slim",
+      "attire": "auto",
+      "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
+      "attireModern": "grey long wool coat, black turtleneck sweater, dark pleated skirt, black ankle boots",
+      "seed": 222222,
+      "portrait": "kan.png"
+    }
+  },
+  "npcs": {
+    "marta_innkeeper": {
+      "look": "woman in her fifties, plump, grey-streaked bun, flour-stained apron, shrewd eyes"
+    },
+    "sera_stranger": {
+      "look": "hooded traveller, face half in shadow, worn cloak, foreign silver clasp"
+    },
+    "tobias_blacksmith": {
+      "look": "huge burly blacksmith, soot-black arms, burn scars on both hands, leather apron"
+    },
+    "elder_morris": {
+      "look": "stooped old elder, long white beard, gnarled oak staff, patched wool robe"
+    },
+    "captain_aldric": {
+      "look": "weathered ex-soldier, short cropped grey hair, old legion badge, limp, chainmail under tabard"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "9": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["65", 0],
+      "filename_prefix": "duo-rpg"
+    }
+  },
+  "65": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["70", 0],
+      "vae": ["75", 2]
+    }
+  },
+  "67": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["82", 0],
+      "text": ""
+    }
+  },
+  "70": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["75", 0],
+      "positive": ["67", 0],
+      "negative": ["71", 0],
+      "latent_image": ["77", 0],
+      "seed": 417,
+      "steps": 28,
+      "cfg": 4.5,
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "denoise": 1
+    }
+  },
+  "71": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["83", 0],
+      "text": "lowres, worst quality, low quality, bad anatomy, bad hands, extra digits, missing fingers, watermark, signature, text, comic, deformed, blurry, modern clothes, photo, modern streetlight, asphalt road, car, wristwatch, glasses, text, watermark"
+    }
+  },
+  "75": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "NovaAnimeILV190.safetensors"
+    }
+  },
+  "77": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 1216,
+      "height": 832,
+      "batch_size": 1
+    }
+  },
+  "82": {
+    "class_type": "CLIPSetLastLayer",
+    "inputs": {
+      "clip": ["75", 1],
+      "stop_at_clip_layer": -2
+    }
+  },
+  "83": {
+    "class_type": "CLIPSetLastLayer",
+    "inputs": {
+      "clip": ["75", 1],
+      "stop_at_clip_layer": -2
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "default": "voice-gsv",
+  "labels": {
+    "voice-gsv": { "name": "本机 · GSV 嗓音", "note": "本机那个嗓子，最快", "order": 1 }
+  },
+  "providers": [
+    {
+      "id": "browser",
+      "name": "浏览器自带语音",
+      "kind": "browser",
+      "note": "不走插件，用系统/浏览器的音色念",
+      "order": 2
+    },
+    {
+      "id": "gemini-tts",
+      "name": "云端 · Gemini TTS",
+      "kind": "cloud",
+      "proto": "gemini",
+      "provider": "gemini-pay",
+      "model": "gemini-2.5-flash-preview-tts",
+      "voice": "Kore",
+      "note": "一句二三十秒，音色清亮；比本机慢很多",
+      "order": 3
+    },
+    {
+      "id": "cloud:deepseek-tts",
+      "name": "云端 · DeepSeek 语音",
+      "kind": "cloud",
+      "voice": "stella",
+      "note": "DeepSeek 官方 tts，一句一秒多，比 Gemini 快得多；音色 stella",
+      "order": 4
+    }
+  ]
+}
