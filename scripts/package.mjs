@@ -28,7 +28,7 @@ const id = /^id:\s*(.+)$/m.exec(yaml)?.[1]?.trim();
 const version = /^version:\s*(.+)$/m.exec(yaml)?.[1]?.trim();
 if (!id || !version) throw Error('plugin.yaml 缺 id 或 version');
 
-const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim();
+const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim();
 if (dirty) throw Error('工作树不干净，先提交或还原再打包：\n' + dirty);
 
 const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
