@@ -36,6 +36,7 @@ const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
   .filter(rel => {
     const parts = rel.split('/');
     if (parts.includes('scripts')) return false;   // 打包脚本自己不进包
+    if (parts[0] === 'data') return false;         // 宿主把根目录 data/ 留给用户数据，不许进包
     if (parts.some(p => p.startsWith('.'))) return false;
     if (rel.includes('.bak-')) return false;
     return true;
