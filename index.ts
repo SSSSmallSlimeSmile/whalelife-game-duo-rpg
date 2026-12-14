@@ -363,6 +363,10 @@ export async function apply(ctx: any) {
           finished: match.finished === true,
           abandoned: match.abandoned === true || match.state?.abandoned === true,
           startedAt: typeof match.startedAt === 'string' ? match.startedAt : '',
+          // 0.1.15 起平台能搁置/恢复：这两样是切局要用的
+          version: Number(match.version) || 0,
+          suspended: Boolean(match.suspendedAt),
+          suspendedAt: typeof match.suspendedAt === 'string' ? match.suspendedAt : '',
         });
       } catch { /* 坏档跳过，不拖累整张清单 */ }
     }
