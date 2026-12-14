@@ -15,7 +15,6 @@ import { defaultWorld, defaultWorldId, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
 import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf } from './gm.mjs';
 
-import { takeStage } from './stage.mjs';
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
 
@@ -870,11 +869,9 @@ export function newGame(seating = {}, seed = randomBytes(4).readUInt32LE()) {
     current: 0, round: 1, finished: false, draft: null };
 }
 
-async function begin(lobby, key) {
-  // 原版平台只允许已有动作。先用 lobby-refresh 暂存的世界刷新可选剧本，再交纯 begin-id。
+async function begin(lobby, key, payload) {
   if (key !== 'lobby-refresh' && !key.startsWith('begin-')) throw Error('请从门厅选择剧本');
-  const entry = takeStage(lobby, key);
-  const draft = entry ? JSON.parse(entry.payload) : {};
+  const draft = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   if (draft.resume) return resumeTable(lobby, draft, key);
   const selected = draft.world ?? lobby.settings?.world ?? lobby.worldId ?? defaultWorldId();
   if (key === 'lobby-refresh') {
@@ -1043,9 +1040,15 @@ export function legalActions(state) {
   if (state.players.some((mate, seat) => seat !== state.current && mate.room === player.room)) {
     list.push({ id: 'assist', label: '给同伴打下手' });
   }
-  list.push({ id: 'free', label: '做点别的' });
+  if ((room.spots ?? []).some(spot => spot?.id && spot.id !== player.spot)) {
+    list.push({ id: 'goto', label: '走到屋里某一处', payload: { type: 'json', label: '屋里位置', placeholder: '{"spot":"块id","text":"顺手做的事"}' } });
+  }
+  list.push({ id: 'free', label: '做点别的', payload: { type: 'text', label: '想做的事' } });
   list.push({ id: 'wait', label: '先等一等' });
-  list.push({ id: 'finish', label: '就此收手（结束这一局）' });
+  list.push({ id: 'ask', label: '问裁判一句', payload: { type: 'text', required: true, label: '要问的话' } });
+  list.push({ id: 'gmnote', label: '写一条 GM 手记', payload: { type: 'text', required: true, label: '手记' } });
+  list.push({ id: 'finish', label: '就此收手（结束这一局）', payload: { type: 'text', label: '收局方式（要判定就填 verdict）' } });
+  for (const item of list) if (!item.payload) item.payload = { type: 'text', label: '补充一句（可省）' };
   return list;
 }
 
@@ -1505,7 +1508,7 @@ async function writeTurnLog(state, acts, narrative, log, usage = null) {
   }
 }
 
-export async function act(previous, actionId) {
+export async function act(previous, actionId, payload) {
   checkRules(previous);
   if (previous.finished) throw Error('这一局已经结束，翻看回顾就好。');
   if (previous.phase === 'lobby') {
@@ -1516,12 +1519,11 @@ export async function act(previous, actionId) {
         events: ['放弃这一桌'],
       };
     }
-    return begin(previous, String(actionId ?? ''));
+    return begin(previous, String(actionId ?? ''), payload);
   }
   const rawId = String(actionId ?? '');
-  const entry = takeStage(previous, rawId);
-  let freeText = entry?.payload.trim() ?? '';
   let normalized = rawId;
+  let freeText = typeof payload === 'string' ? payload.trim() : '';
   if (rawId.startsWith('move:')) {
     const to = rawId.slice('move:'.length);
     const exits = roomsOf(previous)[previous.players[previous.current].room]?.exits ?? {};
@@ -1529,11 +1531,7 @@ export async function act(previous, actionId) {
     if (!dir) throw Error('从这儿走不到那里。');
     normalized = 'move-' + dir;
   }
-  if (normalized === 'free' && entry?.slot === 'finish') {
-    normalized = 'finish';
-    freeText = '';
-  }
-  if (normalized === 'free' && entry?.slot === 'free' && entry.kind === 'gm') {
+  if (normalized === 'gmnote') {
     const state = copyForAction(previous);
     checkRules(state);
     if (state.players[state.current]?.role !== 'human') throw Error('GM 手记只有你能写。');
@@ -1546,7 +1544,7 @@ export async function act(previous, actionId) {
   }
 
   // 问裁判：走 free 通道，不推回合，只要一段回答。答出来的东西照样能落进世界。
-  if (normalized === 'free' && entry?.slot === 'ask') {
+  if (normalized === 'ask') {
     const state = copyForAction(previous);
     checkRules(state);
     state.clues ??= clueList(state.flags);
@@ -1577,8 +1575,10 @@ export async function act(previous, actionId) {
   // 走到屋里某一块：走 free 通道，落 spot，照常结算。
   let gotoLabel = null;
   let gotoSpotId = null;
-  if (normalized === 'free' && entry?.slot === 'goto') {
-    const [spot, ...words] = freeText.split(/\s+/);
+  if (normalized === 'goto') {
+    const got = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+    const spot = String(got.spot ?? '').trim();
+    const words = String(got.text ?? '').trim().split(/\s+/).filter(Boolean);
     const room = roomsOf(previous)[previous.players[previous.current].room];
     const pool = room?.spots ?? [];
     const targetSpot = pool.find(item => item.id === spot) || pool.find(item => sameSpot(item.name, spot));
@@ -1607,7 +1607,7 @@ export async function act(previous, actionId) {
 
   if (normalized === 'finish') {
     if (player.role !== 'human') throw Error('收局只有你能点。');
-    const judge = entry?.slot === 'finish' && entry.payload === 'verdict';
+    const judge = payload === 'verdict';
     const label = judge ? '收手，请裁判照剧本判定这一局的成败' : '就此收手，这一局散了';
     const acts = [{ seat, name: player.name, label }];
     state.seq = (state.seq ?? 0) + 1;
@@ -1851,9 +1851,9 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
   }
   return {
     ...base,
-    可选动作: (desk.actions ?? []).filter(item => item.id !== 'finish').map(item => item.id + '｜' + item.label),
-    请这样回: '{"action":"<可选动作里的一个 id，原样抄>","say":"<可选：只对同伴说的一句，会进桌聊>"}。整条回复只有这一个 JSON 对象，前后不加解释、不用代码块；说话里要引用原话就用「」，别写英文双引号。',
-    动作写法: '只交现有动作 id，不加补充文字。桌聊只用于同伴交流。',
+    可选动作: (desk.actions ?? []).filter(item => !['finish', 'ask', 'gmnote', 'goto'].includes(item.id)).map(item => item.id + '｜' + item.label),
+    请这样回: '{"action":"<可选动作里的一个 id，原样抄>","payload":"<可选：一句补充，或该动作要求的参数>","say":"<可选：只对同伴说的一句，会进桌聊>"}。整条回复只有这一个 JSON 对象，前后不加解释、不用代码块；说话里要引用原话就用「」，别写英文双引号。',
+    动作写法: '只交现有动作 id；想补一句具体怎么做，可以在同一对象里加 payload（字符串，一句话），引擎会接在动作后面。桌聊只用于同伴交流。',
     动词: `你和${other?.name ?? `对方`}用的是同一套动词：察看、搜查、听、走（move-方向）、搭话（talk-某人）、动手（act-某人）、协助、做点别的（free）、等一等。别跳过这套自己讲故事。`,
     ...(roaming ? { 漫游档: '这里没有案子要破。可以挑「等一等」或「做点别的」，只写你在干嘛、说两句闲话；不必每轮都推剧情，可以陪同伴随便走走。' } : {}),
   };

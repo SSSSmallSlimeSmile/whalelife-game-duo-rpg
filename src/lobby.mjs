@@ -27,8 +27,8 @@ export function lobbyView(state) {
     board: { phase: 'lobby', artKey: state.artKey, worldId: state.worldId, rooms: state.roomNames,
       scenarios: state.scenarios, settings: state.settings },
     players: state.players.map(({role, name}, seat) => ({role, name, seat})),
-    actions: finished ? [] : [...state.scenarios.map(s => ({ id: 'begin-' + s.id, label: '开始《' + s.title + '》' })),
-      { id: 'lobby-refresh', label: '刷新剧本' },
+    actions: finished ? [] : [...state.scenarios.map(s => ({ id: 'begin-' + s.id, label: '开始《' + s.title + '》', payload: { type: 'json', label: '开桌参数', placeholder: '{"startRoom":"","tone":"","clock":{}}' } })),
+      { id: 'lobby-refresh', label: '刷新剧本', payload: { type: 'json', label: '刷新参数', placeholder: '{"world":""}' } },
       { id: 'lobby-abandon', label: '放弃这一桌' }],
   };
 }

@@ -58,7 +58,8 @@ function guardFinishButton() {
     const actions = document.querySelector('#actions');
     if (!actions) return;
     for (const node of [...actions.querySelectorAll('button')]) {
-      if ((node.textContent || '').includes('就此收手')) node.remove();
+      const text = node.textContent || '';
+      if (['就此收手', '问裁判', 'GM 手记', '走到屋里'].some(word => text.includes(word))) node.remove();
     }
   };
   const begin = () => {
@@ -1045,7 +1046,7 @@ function openSettings() {
     if (!body) { gmStatus.textContent = '先写一句要改什么。'; return; }
     gmSend.disabled = true;
     gmStatus.textContent = '提交中…';
-    const data = await submitFree({ slot: 'free', kind: 'gm', payload: body.slice(0, 160) }, gmStatus, '记下了。');
+    const data = await submitFree({ action: 'gmnote', payload: body.slice(0, 160) }, gmStatus, '记下了。');
     if (data) {
       gmInput.value = '';
       const notes = data?.active?.view?.board?.gmNotes;
@@ -1135,7 +1136,7 @@ function openSettings() {
     endBtn.textContent = '正在收…';
     endStatus.textContent = judgeBox.checked ? '裁判正在写结尾，等一会儿…' : '正在收局…';
     // 走 free 通道，平台只认存档里已经有的动作 id，不用去改核心校验
-    const action = { slot: 'finish', payload: judgeBox.checked ? 'verdict' : 'plain' };
+    const action = { action: 'finish', ...(judgeBox.checked ? { payload: 'verdict' } : {}) };
     const ok = await submitFree(action, endStatus, judgeBox.checked
       ? '收局了：裁判在写结尾，写完页面会自己刷。'
       : '收局了：这一局散了，页面会自己刷。');
@@ -1163,7 +1164,7 @@ function openSettings() {
     restartBtn.disabled = true;
     endBtn.disabled = true;
     restartBtn.textContent = '正在重开…';
-    const ok = await submitFree({ slot: 'finish', payload: judgeBox.checked ? 'verdict' : 'plain' }, endStatus,
+    const ok = await submitFree({ action: 'finish', ...(judgeBox.checked ? { payload: 'verdict' } : {}) }, endStatus,
       '收局了，等局后记录写完就开新桌…');
     if (!ok) {
       restartBtn.disabled = false;
@@ -1172,6 +1173,35 @@ function openSettings() {
       return;
     }
     await restartWhenFree(endStatus, restartBtn, endBtn);
+  });
+
+  // 搁置：走平台的 suspend，和「收局」不一样——不收局、不写局后感想，之后能接着玩。
+  const suspendRow = el('div', 'wd-drawer-row');
+  const suspendBtn = el('button', 'wd-btn', '搁置这一局（先去做别的）');
+  suspendBtn.type = 'button';
+  suspendRow.append(suspendBtn);
+  endSec.insertBefore(suspendRow, endStatus);
+  suspendBtn.addEventListener('click', async () => {
+    if (suspendBtn.dataset.armed !== '1') {
+      suspendBtn.dataset.armed = '1';
+      suspendBtn.textContent = '再点一次：把这一局搁到一边';
+      endStatus.textContent = '搁置不是收局：进度原样留着，之后在大厅「未完对局」里点「恢复对局」接着玩。';
+      return;
+    }
+    suspendBtn.dataset.armed = '0';
+    suspendBtn.disabled = true;
+    endStatus.textContent = '正在搁置…';
+    try {
+      const match = latest?.match;
+      if (!match?.id) throw Error('这一局还没开起来。');
+      await tableCommand({ op: 'suspend', id: match.id, version: match.version });
+      endStatus.textContent = '搁置了。回大厅能看见它，点「恢复对局」接着玩。';
+      setTimeout(() => { location.href = '/plugins/games/lobby'; }, 900);
+    } catch (error) {
+      endStatus.textContent = '没搁置成：' + (error?.message || error);
+      suspendBtn.disabled = false;
+      suspendBtn.textContent = '搁置这一局（先去做别的）';
+    }
   });
 
   // 收局和存个点提到最前：这两件是每局都要用的，不该压在抽屉最底下
@@ -1210,25 +1240,24 @@ function freeVerbs(view) {
     return has(item.id);
   });
 }
-// 暂存和平台落步分开。失败只撤回本次 token，不能清掉其它页签刚暂存的内容。
+// 平台 0.1.15 起动作自带 payload，暂存槽撤了：一步直接交。
 let submitting = false;
-async function stageAction(match, { action = 'free', slot, payload, kind }) {
+async function stageAction(match, { action = 'free', payload }) {
   if (submitting) throw Error('上一步还在提交，请稍候。');
   submitting = true;
   try {
     let current = match;
     for (let attempt = 0; ; attempt++) {
-      const artKey = current.view?.board?.artKey;
-      if (!artKey) throw Error('缺少对局标识，请刷新棋盘。');
-      if (!current.view.actions.some(item => item.id === action)) throw Error('棋盘已经变化，请刷新后重试。');
-      let token;
+      if (!current.view?.board?.artKey) throw Error('缺少对局标识，请刷新棋盘。');
+      const option = current.view.actions.find(item => item.id === action);
+      if (!option) throw Error('棋盘已经变化，请刷新后重试。');
+      // 升级前开的旧局，快照里没有 payload 声明：这一步先交纯动作，走完一步棋盘刷成新版就能带字。
+      const accepts = option.payload?.type === 'text' || option.payload?.type === 'json';
+      const stale = payload !== undefined && !accepts;
       try {
-        const staged = await postGame('stage', { artKey, slot, payload, action, seq: current.view.seq ?? 0, kind });
-        token = staged.token;
-        if (!token) throw Error('暂存没有返回凭据，请重试。');
-        return await lobbyAction(current, action);
+        const result = await lobbyAction(current, action, stale ? undefined : payload);
+        return stale ? { ...(result ?? {}), __staleBoard: true } : result;
       } catch (error) {
-        if (token) await postGame('stage/cancel', { artKey, slot, token }).catch(() => {});
         // 页面拿着的快照旧了（连写两条、刚被平台推着刷过），重取一次当前盘面再交，交完就算数。
         if (attempt >= 1 || !/变化|失效|版本|刷新|不一致/.test(String(error?.message ?? ''))) throw error;
         const fresh = await tableCommand().catch(() => null);
@@ -1252,7 +1281,9 @@ async function submitFree(step, status, doneText) {
   status.textContent = '提交中…';
   try {
     const data = await stageAction(match, step);
-    status.textContent = doneText || '交了。轮到我走，页面会自己刷。';
+    status.textContent = data?.__staleBoard
+      ? '这一局是升级前开的旧棋盘：这步只能交纯动作，走完这一步下一轮就能带字了。'
+      : (doneText || '交了。轮到我走，页面会自己刷。');
     return data ?? true;
   } catch (error) {
     status.textContent = '没交上：' + (error?.message || error);
@@ -1343,7 +1374,7 @@ function renderAsk(view) {
     if (!text) { status.textContent = '先写一句要问什么。'; return; }
     send.disabled = true;
     status.textContent = '裁判在想，等几秒…';
-    const ok = await submitFree({ slot: 'ask', payload: text.slice(0, 300) }, status, '问出去了，裁判答完页面会自己刷。');
+    const ok = await submitFree({ action: 'ask', payload: text.slice(0, 300) }, status, '问出去了，裁判答完页面会自己刷。');
     if (ok) input.value = '';
     send.disabled = false;
   };
@@ -1445,15 +1476,15 @@ function renderFree(scene, view) {
   async function fire() {
     if (send.disabled) return;
     const inside = verb.value === 'move' && target.value.startsWith('spot:');
-    const action = inside ? 'free' : ['move', 'talk', 'act'].includes(verb.value) ? target.value : verb.value;
+    const action = inside ? 'goto' : ['move', 'talk', 'act'].includes(verb.value) ? target.value : verb.value;
     const text = input.value.trim();
-    const payload = inside ? [target.value.slice(5), text].filter(Boolean).join(' ') : text;
+    const payload = inside ? { spot: target.value.slice(5), text } : (text || undefined);
     if (!action) {
       status.textContent = '先挑一个动词和对象。';
       return;
     }
     send.disabled = true;
-    const ok = await submitFree({ action, slot: inside ? 'goto' : 'free', payload }, status);
+    const ok = await submitFree({ action, ...(payload === undefined ? {} : { payload }) }, status);
     if (ok) input.value = '';
     send.disabled = !target.hidden && !target.value;
   }
@@ -2683,7 +2714,7 @@ async function syncLobbyWorld(desk, world) {
     if (deskWorld(desk) === world) return desk;
   }
   // stageAction 已包含一次平台提交，不能再用旧版本号刷新第二次。
-  await stageAction(desk, { action: 'lobby-refresh', slot: 'begin', payload: JSON.stringify({ world }) });
+  await stageAction(desk, { action: 'lobby-refresh', payload: { world } });
   const fresh = await activeLobby();
   if (deskWorld(fresh) !== world) throw Error('门厅未切换到所选世界，请重试。');
   return fresh;
@@ -2706,8 +2737,10 @@ async function abandonDesk(match) {
   }
   return lobbyAction(match, 'lobby-abandon');
 }
-function lobbyAction(match, action) {
-  return tableCommand({ op: 'action', id: match.id, version: match.version, action });
+function lobbyAction(match, action, payload) {
+  const command = { op: 'action', id: match.id, version: match.version, action };
+  if (payload !== undefined) command.payload = payload;
+  return tableCommand(command);
 }
 
 // 门厅那颗「存档」：原先直接跳官方「历史对局」页，那页只认当前会话，
@@ -2722,15 +2755,10 @@ async function resumeSnapshot(snap, status) {
   let active = (await tableCommand().catch(() => null))?.active ?? null;
   if (active && !active.finished) {
     if (active.view?.phase === 'table') {
-      say('先把当前这一局收掉…');
-      try {
-        await stageAction(active, { action: 'finish', slot: 'finish', payload: 'plain' });
-      } catch (error) {
-        const note = String(error?.message || error);
-        // 收局引擎只放行真人那一侧：正轮到鲸席时会被拒，说清楚，别让人以为读档坏了。
-        if (/真人|轮到你/.test(note)) throw Error('现在轮到另一位，这一桌收不掉。等轮到你的时候再来读，或者先在桌上点「收局」。');
-        throw error;
-      }
+      // 平台 0.1.15 起有搁置：把当前这局挂起而不是收掉，进度原样留着，
+      // 之后在大厅「未完对局」里点「恢复对局」还能接着玩。
+      say('先把当前这一局搁到一边（不收局，之后能从大厅恢复）…');
+      await tableCommand({ op: 'suspend', id: active.id, version: active.version });
     } else {
       say('先把这张没开场的门厅散掉…');
       await abandonDesk(active);
@@ -2774,7 +2802,7 @@ async function resumeSnapshot(snap, status) {
     desk = fresh;
   }
   say('读档了，正在进去…');
-  await stageAction(desk, { action, slot: 'begin', payload: JSON.stringify({ resume: snap.id, world }) });
+  await stageAction(desk, { action, payload: { resume: snap.id, world } });
   location.href = BASE + 'table';
 }
 
@@ -3621,7 +3649,7 @@ function renderLobby(root, match, allowAbandon = false) {
         if (fresh?.id !== desk.id || !fresh.view.actions.some(a=>a.id===action)) throw Error('剧本列表已变化，请重选。');
         desk = fresh;
       }
-      await stageAction(desk, { action, slot: 'begin', payload: JSON.stringify(draft) });
+      await stageAction(desk, { action, payload: draft });
       status.textContent = '已开场。';
     } catch(e) {
       const line = document.querySelector('#board .wd-foyer-msg') || status;
