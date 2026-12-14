@@ -88,6 +88,18 @@ function hostProvider(config, wanted) {
   return list.find(p => p?.enabled !== false) || null;
 }
 
+// 列表、缓存和请求统一使用能拼接 API 路径的地址。
+function cloudRoot(host) {
+  if (typeof host?.base_url !== 'string') return '';
+  const raw = host.base_url.trim();
+  if (!/^https?:\/\//i.test(raw)) return '';
+  try {
+    const url = new URL(raw);
+    if (url.search || url.hash || url.username || url.password) return '';
+    return url.href.replace(/\/+$/, '').replace(/\/openai$/i, '');
+  } catch { return ''; }
+}
+
 // 宿主「模型服务」里 type=tts 的模型，一个一条嗓子。
 // 名字、地址、key 全从 config 来，页面不用再手填；换一家、加一个模型都自动出现。
 function hostTtsModels(config) {
@@ -97,7 +109,7 @@ function hostTtsModels(config) {
   for (const m of list) {
     if (!m?.id || !m.provider || m.type !== 'tts' || m.enabled === false) continue;
     const p = providers.get(m.provider);
-    if (!p?.base_url || p.enabled === false) continue;
+    if (!cloudRoot(p) || p.enabled === false) continue;
     // protocol 不是 openai-compatible / gemini 的是本机插件（voice-gsv 这类），
     // 它们已经由 scanPlugins 扫到了；再当云端列一条、走 /tools/tts 只会失败。
     const protoRaw = String(p.protocol ?? 'openai-compatible');
@@ -166,7 +178,7 @@ async function selectVoices({ voiceFile, pluginsRoot, configFile }) {
     const out = { id: p.id, name: p.name, kind: p.kind, note: p.note || '', status: 'ready' };
     if (p.kind === 'cloud') {
       const host = hostProvider(config, p.provider);
-      if (!host?.base_url) { out.status = 'no-provider'; out.note = out.note || '找不到云端供应商'; }
+      if (!cloudRoot(host)) { out.status = 'no-provider'; out.note = out.note || '找不到有效的云端供应商地址'; }
       else if (!resolveKey(host.api_key)) { out.status = 'no-key'; out.note = '这家供应商没有 key'; }
       else out.note = out.note || (host.name + ' · ' + (p.model || ''));
       out.model = p.model || '';
@@ -241,7 +253,7 @@ function cloudLink(conf, config) {
   if (!host) throw Error('找不到云端供应商');
   const key = resolveKey(host.api_key);
   if (!key) throw Error('这家供应商没有 key');
-  const root = String(host.base_url || '').replace(/\/openai\/?$/i, '').replace(/\/+$/, '');
+  const root = cloudRoot(host);
   if (!root) throw Error('这家供应商没写地址');
   return { host, key, root };
 }
@@ -300,7 +312,10 @@ async function synthOpenaiTts({ conf, text, config, signal }) {
 async function cloudSay({ conf, text, config, dir, base, signal }) {
   const proto = conf.proto || 'gemini';
   // 同一句重念不再问一遍云端：内容哈希当文件名，盘上有就直接给。
-  const hash = createHash('sha1').update([conf.id, proto, conf.voice || '', conf.model || '', text].join('|')).digest('hex').slice(0, 16);
+  const { host, root } = cloudLink(conf, config);
+  const hash = createHash('sha1').update(JSON.stringify([
+    host.id, root, conf.id, proto, conf.voice || '', conf.model || '', text,
+  ])).digest('hex').slice(0, 16);
   const cacheDir = new URL('voice-cache/', dir);
   const cacheFile = new URL(hash + '.wav', cacheDir);
   const hit = await stat(cacheFile).catch(() => null);
@@ -333,9 +348,11 @@ export async function voiceSay({ provider, text, voiceFile, pluginsRoot, configF
   const body = String(text ?? '').trim();
   if (body.length < VOICE_MIN_CHARS) throw Error('没有要念的文字');
   if (body.length > VOICE_MAX_CHARS) throw Error('一次最多念 ' + VOICE_MAX_CHARS + ' 字');
+  if (provider !== undefined && (typeof provider !== 'string' || !provider.trim()))
+    throw Error('所选嗓子不可用，请重新选择');
   const { config, choices } = await selectVoices({ voiceFile, pluginsRoot, configFile });
-  const requested = String(provider ?? '').trim();
-  const pick = choices.providers.find(p => p.id === (requested || choices.default) && p.status === 'ready');
+  const requested = provider?.trim();
+  const pick = choices.providers.find(p => p.id === (requested ?? choices.default) && p.status === 'ready');
   if (!pick) throw Error(requested ? '所选嗓子不可用，请重新选择' : '没有可用的嗓子');
   const conf = { ...pick };
   if (pick.kind === 'browser') return { provider: pick.id, kind: 'browser' };

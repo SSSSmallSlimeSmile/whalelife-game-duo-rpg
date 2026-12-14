@@ -2547,7 +2547,7 @@ function speakLine(text) {
       const res = await fetch(BASE + 'voice/say', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, text: line })
+        body: JSON.stringify({ provider: provider || undefined, text: line })
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.ok === false) return;

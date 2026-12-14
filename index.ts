@@ -592,7 +592,7 @@ export async function apply(ctx: any) {
   // 念一句。plugin 这条由那个插件自己出声，本路由只等它回执；cloud 这条回来一段 WAV 给页面播。
   // 转发给本机插件时要带上同一个会话——voice-gsv 的 /say 认登录，没 cookie 会回「请先登录」。
   post('voice/say', async (payload: any, req: any) => voiceSay({
-    provider: String(payload?.provider ?? '').trim(),
+    provider: payload?.provider,
     text: String(payload?.text ?? ''),
     voiceFile, pluginsRoot, configFile: hostConfigFile, dir,
     hostPort: await hostPort(),
