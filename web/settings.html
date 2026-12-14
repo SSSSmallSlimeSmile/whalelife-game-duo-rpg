@@ -165,6 +165,8 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       <label class="row"><span>光影</span><select id="lighting"></select></label>
       <div class="hint" id="styleHint"></div>
       <div class="hint" id="worldRec" style="display:none"></div>
+      <label class="row"><span>描述原文</span><input id="transSrcMax" type="number" min="40" max="500" style="width:6.5em"> <span class="hint">字，中文描述最多留这么多，后面会被截掉</span></label>
+      <label class="row"><span>译文长度</span><input id="transOutMax" type="number" min="60" max="600" style="width:6.5em"> <span class="hint">字符，翻成英文后最多这么长，按逗号收口</span></label>
       <div class="hint">换画风后八间房的底图还是旧的，桌上「补齐八间房底图」按一下重画。</div>
     </section>
 
@@ -363,6 +365,8 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     $('backend').value = s.backend || 'local';
     $('steps').value = s.steps != null ? s.steps : '';
     $('cfg').value = s.cfg != null ? s.cfg : '';
+    $('transSrcMax').value = s.transSrcMax != null ? s.transSrcMax : 200;
+    $('transOutMax').value = s.transOutMax != null ? s.transOutMax : 260;
     $('backend').dataset.loaded = '1';
     var info = data.info || {};
     note($('modelInfo'),
@@ -567,7 +571,9 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       steps: $('steps').value === '' ? null : Number($('steps').value),
       cfg: $('cfg').value === '' ? null : Number($('cfg').value),
       style: $('style').value,
-      lighting: $('lighting').value
+      lighting: $('lighting').value,
+      transSrcMax: Number($('transSrcMax').value),
+      transOutMax: Number($('transOutMax').value)
     };
     var players = {};
     PLAYERS.forEach(function (name) {

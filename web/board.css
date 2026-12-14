@@ -1085,10 +1085,11 @@ html[data-game="duo-rpg"] .table-layout:has(> .wd-recent-art) {
 .wd-pack-item:has(.wd-pack-desc) { border-radius: 8px; padding-block: 6px; }
 .wd-pack-desc { display: block; color: var(--wd-muted); font-size: .8rem; }
 .wd-pack-item, .wd-titles { overflow-wrap: anywhere; }
-.wd-pack-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wd-pack-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .wd-pack-item {
   padding: 3px 10px; border: 1px solid var(--wd-line); border-radius: 999px;
   background: var(--wd-wash); font-size: .86rem;
+  flex: 0 0 auto; max-width: 100%;
 }
 
 /* 输入卡片里的「状态 / 背包」两页 */
@@ -1863,3 +1864,37 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 .wd-status-combat { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
 .wd-mob-tag { font-weight: 700; color: #8a2a2a; }
 .wd-mob-chip { background: #8a2a2a; color: #fff8f0; border-radius: 999px; padding: 2px 10px; font-size: .82rem; font-weight: 700; }
+
+
+/* 问裁判那一答：插在时间线上，和动作记录区分开 */
+.wd-tl-ask {
+  margin: 8px 0 2px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--wd-gold);
+  background: color-mix(in srgb, var(--wd-gold) 7%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.wd-tl-ask-q { font-size: 0.85em; color: var(--wd-muted); margin-bottom: 4px; }
+.wd-tl-ask-a { line-height: 1.7; }
+.wd-tl-ask-line { margin: 0 0 6px; }
+.wd-tl-ask-line:last-child { margin-bottom: 0; }
+.wd-tl-ask-note { margin-top: 6px; font-size: 0.82em; color: var(--wd-muted); }
+
+/* 问裁判答出来的戏里事件：特殊事件卡，纸色底、带边框，排在正文里 */
+.wd-event{border:1px solid #d9cfa9;border-left:4px solid #b08a3e;background:#fbf6e8;border-radius:8px;padding:10px 14px;margin:0 0 14px}
+.wd-event-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.wd-event-tag{font-size:11px;letter-spacing:.1em;color:#8a7a52;border:1px solid #d9cfa9;border-radius:4px;padding:1px 6px}
+.wd-event-title{font-weight:600;color:#3d3628;font-size:14px}
+.wd-event-line{margin:0 0 6px;line-height:1.8}
+.wd-event-line:last-child{margin-bottom:0}
+
+/* 勘在桌聊里要画图：确认条 + 画好的图 */
+.wd-artask{display:flex;align-items:center;gap:.4rem;margin:.4rem 0;padding:.35rem .6rem;border:1px solid #d9cfa9;border-left:3px solid #b08a3e;background:#fbf6e8;border-radius:8px;font-size:12.5px;color:#3d3628}
+.wd-artask-text{flex:1;min-width:0;line-height:1.5}
+.wd-artask button{border:1px solid #d9cfa9;background:#fff;border-radius:6px;padding:.15rem .5rem;font-size:12px;cursor:pointer;color:#3d3628}
+.wd-artask button:hover{background:#f0e6cf}
+.wd-artask-art{margin:8px 0 16px}
+.wd-artask-cap{font-size:12px;color:#8a7a52;margin-bottom:4px}
+
+.wd-tl-line { line-height: 1.65; }
+.wd-tl-sub { margin-top: 2px; padding-left: 2.6em; }

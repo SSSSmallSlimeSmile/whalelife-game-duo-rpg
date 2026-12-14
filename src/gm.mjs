@@ -670,6 +670,7 @@ export function composeNarrative(gm, { detail = 1, names } = {}) {
     scene = stripped || '四周静了一瞬。';
   }
   const lines = (gm?.npcLines ?? [])
+    .filter(item => { const t = String(item?.line ?? '').trim(); return t && !scene.includes(t); })
     .map(item => (item.who ? `${item.who}：「${item.line}」` : `「${item.line}」`))
     .join('\n');
   return [scene, lines].filter(Boolean).join('\n\n');

@@ -239,7 +239,7 @@ export async function drawImage(options, request = fetch) {
     }
     if (kind === 'closeup') wf[inputs.negative[0]].inputs.text += ', (human face:1.5), eyes, portrait, people, person';
     // 多人要一张同框的戏，不是两张竖图拼起来。模型很容易画成分屏，负向里按住。
-    if ((kind === 'group' || kind === 'duo')) wf[inputs.negative[0]].inputs.text += ', split screen, two panels, diptych, side by side, divided image, comic panel, border, frame line, collage, two separate pictures, looking at viewer, posing for the camera, facing the camera, photo pose, extra people, third person, extra character, crowd, background figures, duplicate person';
+    if ((kind === 'group' || kind === 'duo')) wf[inputs.negative[0]].inputs.text += ', split screen, two panels, diptych, side by side, divided image, comic panel, border, frame line, collage, two separate pictures, posing for the camera, photo pose, extra people, third person, extra character, crowd, background figures, duplicate person';
     // 画风的负向词单独走一项：换档时正负一起换，免得古早味和写实词互相打架。
     if (negativeExtra) wf[inputs.negative[0]].inputs.text += ', ' + negativeExtra;
     Object.assign(wf[inputs.latent_image[0]].inputs, { width, height });

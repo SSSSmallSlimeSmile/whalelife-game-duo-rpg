@@ -571,7 +571,7 @@ export const GM_HELP =
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
-const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。';
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。';
 
 function findPlayer(state, word) {
   const name = String(word ?? '').trim();
@@ -1798,6 +1798,7 @@ export async function act(previous, actionId, payload) {
     const result = applyGmNote(state, freeText);
     state.gmNotes = [...(state.gmNotes ?? []), ...result.notes.filter(t => !String(t).startsWith('写法：'))].slice(-12);
     state.seq = (state.seq ?? 0) + 1;
+    for (const t of result.notes) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
     state.message = result.notes.join('；') || 'GM 手记记下了。';
     return { state, events: result.notes.map(t => 'GM：' + t) };
   }
@@ -1812,22 +1813,45 @@ export async function act(previous, actionId, payload) {
     const question = freeText;
     if (!question) throw Error('问裁判要写一句话。');
     const detail = [];
-    let reply = '';
-    try {
-      const gm = await judgeTurn(state, [{ name: human.name, label: question }], state.gmDetail ?? currentDetail(), false, question);
-      reply = String(gm.scene ?? '').trim();
-      for (const line of gm.npcLines ?? []) {
-        reply += '\n' + (line.who ? line.who + '：' : '') + '「' + line.line + '」';
+    // 问话里夹着手记写法（比如「遭遇 gray_wolf 1」）：先照手记执行，剩下的才是问裁判的话。
+    const restLines = [];
+    for (const line of String(question).split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+      try {
+        detail.push(...applyGmNote(state, line).notes);
+      } catch (err) {
+        restLines.push(line);
       }
+    }
+    const askText = restLines.join('\n') || question;
+    let answer = '';
+    let askEvent = null;
+    try {
+      const gm = await judgeTurn(state, [{ name: human.name, label: askText }], state.gmDetail ?? currentDetail(), false, askText);
+      const scene = String(gm.scene ?? '').trim();
+      const spoke = (gm.npcLines ?? [])
+        .filter(line => { const t = String(line?.line ?? '').trim(); return t && !scene.includes(t); })
+        .map(line => (line.who ? line.who + '：' : '') + '「' + line.line + '」')
+        .join('\n');
       applyGmEffects(state, gm, detail, null, false);
+      for (const tplId of gm.combat?.spawnMobs ?? []) spawnMob(state, tplId, 1, detail);
       detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
       detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
       if (gm.clock) state.clock = readClock(gm.clock, state.clock);
+      const declared = gm.event && typeof gm.event === 'object' ? String(gm.event.text ?? '').trim() : '';
+      const spawned = (Array.isArray(gm.combat?.spawnMobs) && gm.combat.spawnMobs.length > 0) || detail.some(t => String(t).startsWith('【遭遇】'));
+      if (declared) {
+        askEvent = { title: String(gm.event.title ?? '').trim() || '变故', text: [declared, spoke].filter(Boolean).join('\n') };
+        answer = scene;
+      } else if (spawned && scene) {
+        askEvent = { title: '遭遇', text: [scene, spoke].filter(Boolean).join('\n') };
+      } else {
+        answer = [scene, spoke].filter(Boolean).join('\n');
+      }
     } catch (error) {
       throw Error('裁判这回没应答：' + String(error?.message ?? error).slice(0, 90));
     }
     state.seq = (state.seq ?? 0) + 1;
-    state.asks = [...(state.asks ?? []), { round: state.round, q: question, a: reply }].slice(-8);
+    state.asks = [...(state.asks ?? []), { round: state.round, seq: state.seq, q: question, a: answer, ...(askEvent ? { event: askEvent } : {}), ...(detail.length ? { changed: detail.slice(0, 6) } : {}) }].slice(-8);
     state.message = '裁判答了一句。';
     return { state, events: [human.name + '问裁判：' + question, ...detail] };
   }
@@ -1951,6 +1975,7 @@ export async function act(previous, actionId, payload) {
     const gm = fillGmTokens(await judgeTurn(state, acts, detailLevel), state);
     applyGmEffects(state, gm, detail, state.assist ?? null);
     resolveCombat(state, acts, gm.combat, detail);
+    for (const t of detail) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
     detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
     detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
     state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
@@ -2060,6 +2085,7 @@ export function view(state) {
       worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) } })),
       rooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), spots: spotsHere(state, r, id) })),
       gmNotes: [...(state.gmNotes ?? [])].filter(t => !String(t).startsWith('写法：')).slice(-8),
+      eventCards: [...(state.eventCards ?? [])].slice(-8),
       asks: [...(state.asks ?? [])].slice(-6),
       gmSaid: [...(state.gmSaid ?? [])].slice(-4),
       gmError: state.gmError ?? '',
@@ -2112,6 +2138,7 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
       ...base,
       这一轮: mode === 'postgame' ? '这局已经结束，桌上的人在闲聊。' : '桌边有人在跟你说话。',
       怎么回: '整条回复只有一个 JSON 对象，形如 {"say":"你要说的话"}；不想说就返回 {}。前后不要写任何解释，不要用代码块包起来，不要交第二个对象。话里若要转述别人说的原话，用「」括起来，不要用英文双引号——那是英文 JSON 的引号，写进去这段就坏了。这轮没有动作可交，不用挑动词、不用推进剧情，也别给同伴派下一步该干什么；动作清单这一轮不存在，别提它。',
+      画图: '想让引擎画一张图，就在 say 末尾附上〔画：镜头｜描述〕，只写一个。镜头用 场景 / 特写 / 人像 / 多人（双人、三人也认）；例：〔画：多人｜两人并肩坐在炉火前，笑着〕、〔画：人像｜同伴的名字｜半身，微笑着〕、〔画：场景〕。玩家点名要图（说“画一张”“给我画”之类）就直接附上；你自己想画也照写，届时会先问一句要不要画。不想画就不写。',
     };
   }
   return {
@@ -2119,6 +2146,7 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
     可选动作: (desk.actions ?? []).filter(item => !['finish', 'ask', 'gmnote', 'goto'].includes(item.id)).map(item => item.id + '｜' + item.label),
     请这样回: '{"action":"<可选动作里的一个 id，原样抄>","payload":"<可选：一句补充，或该动作要求的参数>","say":"<可选：只对同伴说的一句，会进桌聊>"}。整条回复只有这一个 JSON 对象，前后不加解释、不用代码块；说话里要引用原话就用「」，别写英文双引号。',
     动作写法: '只交现有动作 id；想补一句具体怎么做，可以在同一对象里加 payload（字符串，一句话），引擎会接在动作后面。桌聊只用于同伴交流。',
+    画图: '想让引擎画一张图，就在 say 末尾附上〔画：镜头｜描述〕，只写一个。镜头用 场景 / 特写 / 人像 / 多人（双人、三人也认）；例：〔画：多人｜两人并肩坐在炉火前，笑着〕、〔画：人像｜同伴的名字｜半身，微笑着〕、〔画：场景〕。玩家点名要图（说“画一张”“给我画”之类）就直接附上；你自己想画也照写，届时会先问一句要不要画。不想画就不写。',
     动词: `你和${other?.name ?? `对方`}用的是同一套动词：察看、搜查、听、走（move-方向）、搭话（talk-某人）、动手（act-某人）、协助、做点别的（free）、等一等。别跳过这套自己讲故事。`,
     ...(roaming ? { 漫游档: '这里没有案子要破。可以挑「等一等」或「做点别的」，只写你在干嘛、说两句闲话；不必每轮都推剧情，可以陪同伴随便走走。' } : {}),
   };

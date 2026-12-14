@@ -1236,7 +1236,7 @@ function freeVerbs(view) {
   return FREE_VERBS.filter(item => {
     if (item.id === 'move') return hasPrefix('move-');
     if (item.id === 'talk') return hasPrefix('talk-');
-    if (item.id === 'act') return hasPrefix('act-');
+    if (item.id === 'act') return hasPrefix('act-') || hasPrefix('combat-attack-');
     return has(item.id);
   });
 }
@@ -1358,16 +1358,7 @@ function renderAsk(view) {
   row.append(input, send);
 
   const status = el('div', 'wd-free-status', '');
-  const list = el('div', 'wd-ask-log');
-  const past = view?.board?.asks ?? [];
-  for (const item of [...past].slice(-4).reverse()) {
-    const one = el('div', 'wd-ask-item');
-    one.append(el('div', 'wd-ask-q', '问：' + item.q));
-    one.append(el('div', 'wd-ask-a', item.a || '（裁判没答上来）'));
-    list.append(one);
-  }
-  if (!list.childNodes.length) list.append(el('div', 'wd-ask-empty', '还没问过。'));
-  box.append(row, status, list);
+  box.append(row, status);
 
   const ask = async () => {
     const text = input.value.trim();
@@ -1459,6 +1450,14 @@ function renderFree(scene, view) {
       for (const npc of npcsHere) target.append(option('talk-' + npc.id, npc.name));
       target.hidden = !npcsHere.length;
     } else if (verb.value === 'act') {
+      const mobs = (view?.board?.combat?.mobs ?? []).filter(mob => mob.hp > 0);
+      if (mobs.length) {
+        for (const mob of mobs) target.append(option('combat-attack-' + mob.uid, mob.name + '（HP ' + mob.hp + '/' + mob.maxHp + '，AC ' + mob.ac + '）'));
+        target.hidden = !target.options.length;
+        status.textContent = '战斗中：对怪动手由引擎掷骰算命中、伤害。';
+        send.disabled = !target.hidden && !target.value;
+        return;
+      }
       for (const npc of npcsHere) target.append(option('act-npc-' + npc.id, npc.name));
       for (const mate of matesHere) target.append(option('act-player-' + mate.seat, mate.name));
       target.hidden = !target.options.length;
@@ -1550,7 +1549,11 @@ function tlLine(event) {
   const time = clockOf(event.at);
   if (time) line.append(el('span', 'wd-tl-time', time));
   if (event.automatic === 'plan') line.append(el('span', 'wd-tl-tag', '按计划'));
-  line.append(document.createTextNode(event.text ?? ''));
+  const parts = String(event.text ?? '').split(/\r?\n|\s+(?=【)/).map(s => s.trim()).filter(Boolean);
+  parts.forEach((part, i) => {
+    if (!i) line.append(document.createTextNode(part));
+    else line.append(el('div', 'wd-tl-sub', part));
+  });
   return line;
 }
 
@@ -1566,6 +1569,70 @@ function groupEvents(match) {
   return { byRound, rounds };
 }
 
+// 「问裁判」那一答不算一步动作，但裁判说的就是戏里发生的事——插在时间线上，紧跟在问话后面。
+// 台词在场面里已经写过一遍的，别再说第二遍。
+function dedupeQuotes(text) {
+  const seen = new Set();
+  return String(text ?? '').split('\n').filter(line => {
+    const tail = line.match(/「([^」]{2,})」\s*$/);
+    if (tail) {
+      const key = tail[1].trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }
+    for (const hit of line.matchAll(/「([^」]{2,})」/g)) seen.add(hit[1].trim());
+    return true;
+  }).join('\n');
+}
+
+// 旧存档里的问裁判没有 event 字段：那几轮真出了事的（changed 里有【遭遇】），把整段当事件显示。
+function askEventOf(ask) {
+  if (ask?.event && String(ask.event.text ?? '').trim()) return { title: ask.event.title || '变故', text: String(ask.event.text) };
+  const changed = Array.isArray(ask?.changed) ? ask.changed : [];
+  if (changed.some(t => String(t).startsWith('【遭遇】')) && String(ask?.a ?? '').trim()) return { title: '遭遇', text: String(ask.a) };
+  return null;
+}
+
+function askReplyCard(ask) {
+  if (askEventOf(ask)) return null;
+  const answer = dedupeQuotes(ask?.a ?? '').trim();
+  if (!answer) return null;
+  const box = el('div', 'wd-tl-ask');
+  const body = el('div', 'wd-tl-ask-a');
+  paragraphs(body, answer, 'wd-tl-ask-line');
+  box.append(body);
+  const changed = Array.isArray(ask.changed) ? ask.changed.filter(Boolean) : [];
+  if (changed.length) box.append(el('div', 'wd-tl-ask-note', changed.join('；')));
+  return box;
+}
+
+// 问裁判答出来的「戏里真出了事」：当成特殊事件，垫纸色底、带边框，排在正文里（时间线之后、当前场面上方）。
+function eventCard(ev) {
+  const box = el('div', 'wd-event');
+  const head = el('div', 'wd-event-head');
+  head.append(el('span', 'wd-event-tag', '事件'), el('span', 'wd-event-title', ev.title || '变故'));
+  box.append(head);
+  paragraphs(box, dedupeQuotes(ev.text).trim(), 'wd-event-line');
+  return box;
+}
+
+function askEventsNow(view) {
+  const asks = view?.board?.asks ?? [];
+  const cur = view?.board?.round ?? view?.round ?? null;
+  return asks.filter(item => askEventOf(item) && (cur === null || item.round === cur));
+}
+
+function askForEvent(event, asks) {
+  const text = String(event?.text ?? '');
+  if (!text.includes('问裁判：')) return null;
+  for (let i = asks.length - 1; i >= 0; i--) {
+    const q = String(asks[i]?.q ?? '').trim();
+    if (q && text.trim().endsWith(q)) return asks[i];
+  }
+  return null;
+}
+
 function roundTimeline(match) {
   const { byRound, rounds } = groupEvents(match);
   if (!rounds.length) return null;
@@ -1574,7 +1641,13 @@ function roundTimeline(match) {
   box.id = 'wd-timeline';
   const block = el('div', 'wd-tl-block');
   block.append(el('div', 'wd-tl-round', '第 ' + round + ' 轮'));
-  for (const event of byRound.get(round)) block.append(tlLine(event));
+  const asks = match?.view?.board?.asks ?? [];
+  for (const event of byRound.get(round)) {
+    block.append(tlLine(event));
+    const ask = askForEvent(event, asks);
+    const card = ask ? askReplyCard(ask) : null;
+    if (card) block.append(card);
+  }
   box.append(block);
   return box;
 }
@@ -2620,7 +2693,7 @@ function speakChat(match) {
   }
   if (seq <= spokenChatSeq) return;
   spokenChatSeq = seq;
-  speakLine(last.text);
+  speakLine(stripArtMark(last.text));
 }
 
 // 这一桌两位叫什么，全部从盘面读：改了名字，选择器、地图、嗓子都跟着走。
@@ -3358,6 +3431,29 @@ async function openSaves(restore = null) {
     location.href = BASE + 'table';
   }
 
+  // 「放弃这一局」：把搁置的局恢复出来，再按它此刻的阶段收掉——门厅交 lobby-abandon，桌上交 finish。
+  async function abandonParked(save, status) {
+    const say = text => { if (status?.isConnected) status.textContent = text; };
+    say('先看这一桌的现状…');
+    const cur = (await tableCommand()).active;
+    if (cur && cur.id !== save.id && !cur.finished) {
+      say('先把当前这一桌搁到一边…');
+      await tableCommand({ op: 'suspend', id: cur.id, version: cur.version });
+    }
+    say('把这一局恢复出来，好把它收掉…');
+    await tableCommand({ op: 'resume', id: save.id, version: Number(save.version) || 0 });
+    const live = (await tableCommand()).active;
+    if (!live || live.id !== save.id) throw Error('没能恢复这一局。');
+    const phase = live.view?.phase;
+    const acts = live.view?.actions || [];
+    const pick = phase === 'lobby'
+      ? acts.find(x => x.id === 'lobby-abandon')
+      : acts.find(x => x.id === 'finish');
+    if (!pick) throw Error('这一局眼下没有可用的收尾动作（' + (phase || '未知') + '）。');
+    say('正在放弃…');
+    await tableCommand({ op: 'action', id: live.id, version: live.version, action: pick.id });
+  }
+
   const paintMatches = async () => {
     body.replaceChildren(el('p', 'wd-saves-msg', '正在翻存档…'));
     let data;
@@ -3514,7 +3610,27 @@ async function openSaves(restore = null) {
           line.textContent = '没切成：' + (error?.message || error);
         }
       };
-      row.append(enter);
+      const drop = el('button', 'wd-btn', '放弃这一局');
+      drop.type = 'button';
+      drop.onclick = async () => {
+        if (drop.dataset.armed !== '1') {
+          drop.dataset.armed = '1';
+          drop.textContent = '再点一次，真放弃';
+          line.textContent = '放弃就是直接把这一局收掉，不玩到底；收了就散了。';
+          return;
+        }
+        drop.disabled = true; enter.disabled = true;
+        try {
+          await abandonParked(save, line);
+          line.textContent = '放弃了。';
+          await paintPark();
+        } catch (error) {
+          drop.disabled = false; enter.disabled = false;
+          drop.dataset.armed = ''; drop.textContent = '放弃这一局';
+          line.textContent = '没放弃成：' + (error?.message || error);
+        }
+      };
+      row.append(enter, drop);
       body.append(row, line);
     }
   };
@@ -3580,6 +3696,9 @@ function renderLobby(root, match, allowAbandon = false) {
   if (abandon) {
     abandon.title = '把这一桌散掉，好去开别的游戏。已经开场的局不会出现在这里，得回桌上收局。';
     abandon.style.marginLeft = 'auto';
+    // 刚开出的空门厅（还没挑剧本）不摆它：这一桌还没东西可放弃。
+    // 只有选中剧本之后才露出；救援路径（allowAbandon）照旧一直显示。
+    if (!allowAbandon) abandon.style.display = 'none';
     foot.append(abandon);
     abandon.onclick = async () => {
       if (abandon.disabled) return;
@@ -3648,12 +3767,15 @@ function renderLobby(root, match, allowAbandon = false) {
       // 名字：这一桌怎么称呼你们。留在门厅草稿里，点「开始」时一起带过去。
       const seated = {};
       for (const p of match?.view?.players ?? []) if (p.role) seated[p.role] = String(p.name ?? '');
+      // 名字记在浏览器里：下次开门厅自动填回上次用的，不用每次重填。
+      const NAME_STORE = 'wd-player-names';
+      const readNames = () => { try { return JSON.parse(localStorage.getItem(NAME_STORE) || '{}') || {}; } catch { return {}; } };
       const nameField = (key, label, value, hint) => {
         const row = el('label');
         const input = el('input');
         input.name = key; input.type = 'text'; input.maxLength = 12;
-        input.value = value; input.placeholder = '留空就用默认';
-        input.oninput = () => { dirty = true; };
+        input.value = readNames()[key] || value; input.placeholder = '留空就用默认';
+        input.oninput = () => { dirty = true; try { const o = readNames(); const v = input.value.trim(); if (v) o[key] = v; else delete o[key]; localStorage.setItem(NAME_STORE, JSON.stringify(o)); } catch {} };
         const tail = el('span','',hint);
         tail.style.cssText = 'font-size:12px;color:#93917f;';
         row.append(el('span','',label), input, tail);
@@ -3699,6 +3821,7 @@ function renderLobby(root, match, allowAbandon = false) {
     options.hidden = !id;
     start.disabled = !id || starting;
     status.textContent = starting ? '正在开场…' : id ? '' : '选一个剧本，再调整这一桌的开场。';
+    if (abandon && !allowAbandon) abandon.style.display = id ? '' : 'none';
   }
   async function refresh(world = selectedWorld, deleted) {
     if (deleted && deleted !== selectedWorld) world = selectedWorld;
@@ -3798,6 +3921,7 @@ function renderLobby(root, match, allowAbandon = false) {
     for (const key of ['humanName','whaleName']) {
       draft[key] = Array.from(draft[key]).slice(0, 12).join('');
     }
+    try { const o = JSON.parse(localStorage.getItem('wd-player-names') || '{}') || {}; for (const key of ['humanName','whaleName']) { if (draft[key]) o[key] = draft[key]; else delete o[key]; } localStorage.setItem('wd-player-names', JSON.stringify(o)); } catch {}
     if (!/^\p{Script=Han}{1,6}$/u.test(draft.clock.weather)) {
       status.textContent = '天气请填 1 到 6 个汉字'; c.weather.focus(); return;
     }
@@ -4037,6 +4161,14 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
   if (!preview) askBgRooms();
   const timelineBox = preview ? null : roundTimeline(match);
   if (timelineBox) story.append(timelineBox);
+  if (!preview) for (const ev of askEventsNow(view)) story.append(eventCard(ev));
+  if (!preview) {
+    const curR = Number(view.round ?? view.board?.round ?? 0);
+    for (const ev of (view.board?.eventCards ?? [])) {
+      const r = Number(ev?.round ?? 0);
+      if (!curR || r === curR || r === curR - 1) story.append(eventCard(ev));
+    }
+  }
   story.append(sceneBox);
   if (!preview && !view.finished && view.players?.[view.current]?.role === 'whale') story.append(thinkingBar(seatNamesOf(view).whale));
   if (!preview && scene.pending?.length) {
@@ -4094,7 +4226,12 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
       const body = el('div', 'wd-past-body');
       for (const entry of entries) {
         body.append(el('div', 'wd-past-round', `第 ${entry.round} 轮`));
-        for (const event of entry.events) body.append(tlLine(event));
+        for (const event of entry.events) {
+          body.append(tlLine(event));
+          const ask = askForEvent(event, scene.asks ?? view?.board?.asks ?? []);
+          const card = ask ? askReplyCard(ask) : null;
+          if (card) body.append(card);
+        }
         if (entry.narrative) paragraphs(body, entry.narrative, 'wd-past-line');
       }
       fold.append(body);
@@ -4123,6 +4260,7 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
     speakLatest(match);
     speakChat(match);
     watchLonelyChat(match);
+    scanArtMarks(match);
   }
 }
 
@@ -4185,7 +4323,248 @@ function watchLonelyChat(match) {
     if (form) form.before(bar); else chat.append(bar);
   }
 }
-setInterval(() => { if (latest?.match) watchLonelyChat(latest.match); }, 3000);
+// —— 桌聊里勘要画图：在话里附〔画：镜头｜描述〕，不消耗回合 ——
+const ART_MARK_TEST = /[〔【]\s*画\s*[：:]/;
+const artMarkDone = new Set();
+let artMarkLoadedFor = '';
+const artQueue = [];
+let artQueueBusy = false;
+
+function stripArtMark(text) {
+  return String(text ?? '')
+    .replace(/[〔【]\s*画\s*[：:]\s*[^〕】]*\s*[〕】]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/(^|[^\n])\s+$/gm, '$1')
+    .trim();
+}
+
+function artMarkBodies(text) {
+  const out = [];
+  const re = /[〔【]\s*画\s*[：:]\s*([^〕】]+?)\s*[〕】]/g;
+  let hit;
+  while ((hit = re.exec(String(text ?? '')))) out.push(hit[1]);
+  return out;
+}
+
+function scrubChatMarks() {
+  const stream = document.getElementById('chat-stream');
+  if (!stream) return;
+  for (const bubble of stream.querySelectorAll('.bubble')) {
+    const raw = bubble.textContent ?? '';
+    if (!ART_MARK_TEST.test(raw)) continue;
+    const clean = stripArtMark(raw);
+    bubble.textContent = clean || '……';
+  }
+}
+
+function loadArtMarkDone(matchId) {
+  if (artMarkLoadedFor === matchId) return;
+  artMarkLoadedFor = matchId;
+  artMarkDone.clear();
+  try {
+    const saved = JSON.parse(localStorage.getItem('wd-artmark:' + matchId) ?? '[]');
+    for (const seq of Array.isArray(saved) ? saved : []) artMarkDone.add(Number(seq));
+  } catch {}
+}
+
+function saveArtMarkDone(matchId) {
+  try {
+    localStorage.setItem('wd-artmark:' + matchId, JSON.stringify([...artMarkDone].slice(-80)));
+  } catch {}
+}
+
+function humanAskedArt(match, seq) {
+  const seat = humanSeatOf(match);
+  let last = null;
+  for (const event of match.events ?? []) {
+    if (event && event.kind === 'chat' && event.seat === seat && (event.seq ?? 0) < seq) last = event;
+  }
+  if (!last) return false;
+  return /画|图|生图|出图|照片|写真|插图/.test(String(last.text ?? ''));
+}
+
+const ART_SHOT_WORD = { scene: '场景', closeup: '特写', portrait: '人像', group: '多人' };
+
+function parseArtMark(body, view) {
+  const parts = String(body).split(/[｜|]/).map(s => s.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const head = parts[0];
+  let kind = '';
+  if (/特写/.test(head)) kind = 'closeup';
+  else if (/人像/.test(head)) kind = 'portrait';
+  else if (/场景/.test(head)) kind = 'scene';
+  else if (/多人|双人|三人|单人|合影|群像|合照|group|duo/i.test(head)) kind = 'group';
+  if (!kind) return { kind: 'group', cast: [], desc: parts.join('｜') };
+  const pool = new Map();
+  for (const p of view?.players ?? []) if (p?.name) pool.set(String(p.name), String(p.name));
+  for (const n of view?.board?.npcsHere ?? []) if (n?.name) pool.set(String(n.name), String(n.id ?? n.name));
+  for (const v of Object.values(npcNames ?? {})) if (!pool.has(v)) pool.set(v, v);
+  const cast = [];
+  const desc = [];
+  for (const part of parts.slice(1)) {
+    const subs = part.split(/[、,，+＋]/).map(s => s.trim()).filter(Boolean);
+    if (subs.length && subs.every(s => pool.has(s))) cast.push(...subs.map(s => pool.get(s)));
+    else desc.push(part);
+  }
+  return { kind, cast, desc: desc.join('｜') };
+}
+
+function artMarkLabel(mark) {
+  const word = ART_SHOT_WORD[mark.kind] ?? '多人';
+  return word + (mark.desc ? ' · ' + mark.desc : '');
+}
+
+function artPayloadFor(mark, match, view) {
+  const scene = view.board ?? {};
+  const names = seatNamesOf(view);
+  const payload = { m: match.id, round: Number(view.round ?? 1), kind: mark.kind, artKey: scene.artKey };
+  if (mark.kind === 'scene' || mark.kind === 'closeup') {
+    const prompt = (mark.desc || scene.artPrompt || '').trim();
+    if (!prompt) throw Error('这一轮没有画面提示词，也没写画什么。');
+    payload.prompt = prompt;
+  } else if (mark.kind === 'portrait') {
+    payload.who = mark.cast[0] || names.whale;
+    payload.frame = 'upper';
+    payload.mood = 'smile';
+    if (mark.desc) payload.custom = mark.desc;
+  } else {
+    const cast = mark.cast.slice(0, 3);
+    if (cast.length === 1) payload.party = 'solo';
+    else if (cast.length === 2) payload.party = 'two';
+    else if (cast.length === 3) payload.party = 'three';
+    else {
+      payload.party = 'all';
+      payload.cast = [];
+    }
+    if (cast.length) {
+      payload.cast = cast;
+      payload.who = cast.join('+');
+    }
+    payload.mood = 'smile';
+    if (mark.desc) payload.custom = mark.desc;
+  }
+  return payload;
+}
+
+function artBar(text, buttons = [], ms = 0) {
+  const chat = document.querySelector('.chat');
+  if (!chat) return null;
+  const bar = el('div', 'wd-artask');
+  bar.append(el('span', 'wd-artask-text', text));
+  for (const [label, fn] of buttons) {
+    const button = el('button', '', label);
+    button.type = 'button';
+    button.addEventListener('click', () => fn(bar));
+    bar.append(button);
+  }
+  const form = chat.querySelector('#chat-form');
+  if (form) form.before(bar);
+  else chat.append(bar);
+  if (ms > 0) setTimeout(() => bar.remove(), ms);
+  return bar;
+}
+
+function showArtResult(job, url) {
+  const story = document.querySelector('.wd-story');
+  if (!story) return;
+  const box = el('div', 'wd-artask-art');
+  box.append(el('div', 'wd-artask-cap', '第 ' + job.payload.round + ' 轮 · 勘画的 · ' + job.label));
+  const img = el('img', 'wd-art-img');
+  img.alt = job.label;
+  img.src = url;
+  img.addEventListener('click', () => enlargeArt(img));
+  box.append(img);
+  story.append(box);
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+async function runArtJob(job) {
+  const submit = job.payload;
+  let data = await postGame('art', submit);
+  let waited = 0;
+  while (data.state === 'running' && waited < 240) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    waited += 2.5;
+    data = await postGame('art', { ...submit, query: true });
+  }
+  if (data.state === 'running') throw Error('画了四分钟还没出来，先不画了。');
+  if (data.state !== 'done') throw Error(data.error || (data.state === 'failed' ? '这张没画成。' : '画图中断。'));
+  const url = data.url || (BASE + 'art.png?' + new URLSearchParams({
+    m: submit.m, r: String(submit.round), kind: submit.kind, who: submit.who || '',
+    ...(submit.kind === 'group' && submit.party && submit.party !== 'two' ? { party: submit.party } : {}),
+    ...(submit.kind === 'portrait' && submit.frame && submit.frame !== 'upper' ? { frame: submit.frame } : {}),
+  }));
+  showArtResult(job, url);
+  if (job.bar) { job.bar.remove(); job.bar = null; }
+  artBar('画好了：' + job.label, [], 6000);
+}
+
+async function pumpArtQueue() {
+  if (artQueueBusy) return;
+  const job = artQueue.shift();
+  if (!job) return;
+  artQueueBusy = true;
+  try {
+    await runArtJob(job);
+  } catch (error) {
+    if (job.bar) { job.bar.remove(); job.bar = null; }
+    artBar('' + (error?.message || '画图没成。'), [], 7000);
+  } finally {
+    artQueueBusy = false;
+    pumpArtQueue();
+  }
+}
+
+function scanArtMarks(match) {
+  scrubChatMarks();
+  if (!match || !match.id || match.finished) return;
+  const view = match.view ?? latest?.view;
+  if (!view || view.phase === 'lobby') return;
+  loadArtMarkDone(match.id);
+  const human = humanSeatOf(match);
+  for (const event of match.events ?? []) {
+    if (!event || event.kind !== 'chat' || event.seat === human) continue;
+    const text = String(event.text ?? '');
+    if (!ART_MARK_TEST.test(text)) continue;
+    const seq = Number(event.seq ?? 0);
+    if (!seq || artMarkDone.has(seq)) continue;
+    artMarkDone.add(seq);
+    saveArtMarkDone(match.id);
+    for (const body of artMarkBodies(text)) {
+      const mark = parseArtMark(body, view);
+      if (!mark) continue;
+      let payload;
+      try { payload = artPayloadFor(mark, match, view); }
+      catch (error) { artBar('' + error.message, [], 6000); continue; }
+      const job = { payload, label: artMarkLabel(mark) };
+      if (humanAskedArt(match, seq)) {
+        job.bar = artBar('勘在画：' + job.label);
+        artQueue.push(job);
+        pumpArtQueue();
+      } else {
+        const bar = el('div', 'wd-artask');
+        bar.append(el('span', 'wd-artask-text', '勘想画一张：' + job.label));
+        const yes = el('button', '', '画');
+        const no = el('button', '', '算了');
+        yes.type = 'button';
+        no.type = 'button';
+        yes.addEventListener('click', () => {
+          bar.remove();
+          job.bar = artBar('勘在画：' + job.label);
+          artQueue.push(job);
+          pumpArtQueue();
+        });
+        no.addEventListener('click', () => bar.remove());
+        bar.append(yes, no);
+        const chat = document.querySelector('.chat');
+        const form = chat?.querySelector('#chat-form');
+        if (chat) { if (form) form.before(bar); else chat.append(bar); }
+      }
+    }
+  }
+}
+
+setInterval(() => { if (latest?.match) watchLonelyChat(latest.match); scanArtMarks(latest.match); }, 3000);
 
 // 浮层开着时，棋盘重绘只更新它的内容，不动阅读位置
 export function refreshSheet() {
@@ -4268,7 +4647,6 @@ function openSettingsOverlay(src) {
   const mask = el('div', 'wd-set-mask');
   const card = el('div', 'wd-set-box');
   const bar = el('div', 'wd-set-bar');
-  bar.append(el('span', 'wd-set-title', '设置'));
   const wide = el('button', 'wd-btn', '放大');
   wide.type = 'button';
   wide.style.marginLeft = 'auto';

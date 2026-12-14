@@ -751,7 +751,7 @@ export async function apply(ctx: any) {
   // 出图设定：换工作流文件、压步数/CFG。落在 art-settings.json，下一张生效。
   // 旧设置默认本地。云端只记供应商 ID。
   const artSettingsFile = new URL('./art-settings.json', dir);
-  const ART_FALLBACK = { backend: 'local', provider: '', workflow: 'art-anifr.json', portraitWorkflow: 'art-anifr.json', steps: null as number | null, cfg: null as number | null, style: DEFAULT_STYLE as string, lighting: DEFAULT_LIGHTING as string };
+  const ART_FALLBACK = { backend: 'local', provider: '', workflow: 'art-anifr.json', portraitWorkflow: 'art-anifr.json', steps: null as number | null, cfg: null as number | null, style: DEFAULT_STYLE as string, lighting: DEFAULT_LIGHTING as string, transSrcMax: 200, transOutMax: 260 };
 
   async function readArtSettings() {
     try {
@@ -766,7 +766,9 @@ export async function apply(ctx: any) {
       const provider = typeof raw?.provider === 'string' ? raw.provider : '';
       const style = typeof raw?.style === 'string' && Object.hasOwn(ART_STYLES, raw.style) ? raw.style : ART_FALLBACK.style;
       const lighting = typeof raw?.lighting === 'string' && Object.hasOwn(ART_LIGHTING, raw.lighting) ? raw.lighting : ART_FALLBACK.lighting;
-      return { backend, provider, workflow, portraitWorkflow, steps, cfg, style, lighting };
+      const transSrcMax = Number.isInteger(raw?.transSrcMax) && raw.transSrcMax >= 40 && raw.transSrcMax <= 500 ? raw.transSrcMax : ART_FALLBACK.transSrcMax;
+      const transOutMax = Number.isInteger(raw?.transOutMax) && raw.transOutMax >= 60 && raw.transOutMax <= 600 ? raw.transOutMax : ART_FALLBACK.transOutMax;
+      return { backend, provider, workflow, portraitWorkflow, steps, cfg, style, lighting, transSrcMax, transOutMax };
     } catch {
       return { ...ART_FALLBACK };
     }
@@ -837,12 +839,17 @@ export async function apply(ctx: any) {
     if (!Object.hasOwn(ART_STYLES, style)) throw Error('画风只能是 ' + Object.keys(ART_STYLES).join(' / '));
     const lighting = String(next.lighting ?? current.lighting).trim();
     if (!Object.hasOwn(ART_LIGHTING, lighting)) throw Error('光影只能是 ' + Object.keys(ART_LIGHTING).join(' / '));
-    const saved = { backend, provider, workflow, portraitWorkflow, steps, cfg, style, lighting };
+    const transSrcMax = next.transSrcMax === undefined ? current.transSrcMax : Number(next.transSrcMax);
+    if (!Number.isInteger(transSrcMax) || transSrcMax < 40 || transSrcMax > 500) throw Error('描述原文上限只能是 40–500 字');
+    const transOutMax = next.transOutMax === undefined ? current.transOutMax : Number(next.transOutMax);
+    if (!Number.isInteger(transOutMax) || transOutMax < 60 || transOutMax > 600) throw Error('译文上限只能是 60–600 字符');
+    const saved = { backend, provider, workflow, portraitWorkflow, steps, cfg, style, lighting, transSrcMax, transOutMax };
     await writeFile(artSettingsFile, JSON.stringify(saved, null, 2) + '\n', 'utf8');
     const back = await readArtSettings();
     if (back.backend !== backend || back.provider !== provider || back.workflow !== workflow
       || back.portraitWorkflow !== portraitWorkflow || back.steps !== steps || back.cfg !== cfg
-      || back.style !== style || back.lighting !== lighting) throw Error('写进去了但回读不一致，别信这次保存');
+      || back.style !== style || back.lighting !== lighting
+      || back.transSrcMax !== transSrcMax || back.transOutMax !== transOutMax) throw Error('写进去了但回读不一致，别信这次保存');
     return { settings: back, note: '下一张生效' };
   });
 
@@ -1120,7 +1127,7 @@ export async function apply(ctx: any) {
 
   post('art', async payload => {
     const shot = { ...shotOf(payload, await seatsFor(String(payload.m ?? payload.matchId ?? '').trim())) };
-    const { m, round, kind, who, key, relPath, file } = shot;
+    const { m, round, kind, who, key, relPath, file, frame, party } = shot;
     // 刷新后若尚未重建盘面缓存，从本局存档的内存副本恢复画面资料。
     let world = artWorld(payload.artKey);
     const query = payload.query === true || payload.mode === 'status';
@@ -1133,7 +1140,11 @@ export async function apply(ctx: any) {
       return world.npcs[name]?.room !== payload.room;
     })) throw Error('多人镜头只能选同屋的 NPC');
     const existing = jobs.get(key);
-    const url = base + 'art.png?' + new URLSearchParams({ m, r: String(round), kind, who });
+    const url = base + 'art.png?' + new URLSearchParams({
+      m, r: String(round), kind, who,
+      ...(kind === 'group' && party !== 'two' ? { party: String(party) } : {}),
+      ...(kind === 'portrait' && frame !== 'upper' ? { frame: String(frame) } : {}),
+    });
     if (query || existing?.state === 'running') {
       const result = status(existing);
       if (!existing || result.state === 'done') result.state = await exists(file) ? 'done' : 'none';
