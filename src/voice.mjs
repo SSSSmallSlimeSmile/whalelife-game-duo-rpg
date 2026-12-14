@@ -88,6 +88,10 @@ function hostTtsModels(config) {
     if (m?.type !== 'tts' || m?.enabled === false) continue;
     const p = providers.get(m.provider);
     if (!p?.base_url) continue;
+    // protocol 不是 openai-compatible / gemini 的是本机插件（voice-gsv 这类），
+    // 它们已经由 scanPlugins 扫到了；再当云端列一条、走 /tools/tts 只会失败。
+    const protoRaw = String(p?.protocol || '');
+    if (protoRaw && protoRaw !== 'openai-compatible' && !protoRaw.startsWith('gemini')) continue;
     // gemini 那家走原生 generateContent，其它一律当 OpenAI 风格的 /tools/tts。
     const proto = String(m.provider || '').startsWith('gemini') ? 'gemini' : 'openai-tts';
     out.push({
@@ -158,7 +162,23 @@ export async function voiceProviders({ voiceFile, pluginsRoot, configFile }) {
     }
     return out;
   });
-  const def = providers.some(p => p.id === cfg.default) ? cfg.default : (providers[0]?.id || '');
+  // 宿主「使用配置 → 文字转语音」绑的那条优先当默认：绑的是本机插件就用那个插件 id
+  // （protocol），绑的是云端就用 cloud:<模型 id>；都没绑才退回 voice.json 里那份。
+  let boundId = '';
+  const bound = config?.model_bindings?.tts;
+  if (typeof bound === 'string' && bound) {
+    const bm = (config.models ?? []).find(m => m?.id === bound && m?.type === 'tts');
+    if (bm) {
+      const bp = (config.providers ?? []).find(p => p?.id === bm.provider);
+      const bproto = String(bp?.protocol || '');
+      boundId = (bproto && bproto !== 'openai-compatible' && !bproto.startsWith('gemini'))
+        ? bproto
+        : 'cloud:' + bm.id;
+    }
+  }
+  const def = providers.some(p => p.id === boundId) ? boundId
+    : providers.some(p => p.id === cfg.default) ? cfg.default
+    : (providers[0]?.id || '');
   return { default: def, providers };
 }
 
