@@ -36,6 +36,8 @@
 17. 按本局任务 id 报 quests，任务可以乱序推进。只报有变化的项，查实用 done，确认失败用 failed，推翻旧结论用 overturned 并在 note 说明原因。新证据重新确立结论时可再报 done。flags 只记查实的线索，传闻和猜测留在对话里。
 【任务】那一栏里列出的候选证据，是引擎从这一轮落下的线索里替你捞的：可能对得上，也可能只是提了一嘴。认定了就报 done，确定办不成报 failed，觉得不算证据就别报——不要因为它列出来就默认算数。
 
+18. 战斗：状态里出现【战斗】时，那几只活着的怪都在那一栏。想让新怪扑上来就写 combat.spawnMobs（世界里的怪物 id 见表）；要让某只怪这一轮打谁，就在 combat.enemyActions 里写 {"mobUid":"…","target":"{{HUMAN}}","actionDesc":"扑向…"}——活着的怪每只都要有一条，漏了引擎会自己兜底。没有战斗时 combat 给 null。命中、伤害、扣血全由引擎掷骰算，你不要在 hp 里扣，也不要在 scene 里报剩余血量；rolls 只写战斗之外的探索判定。战斗时玩家交的是 combat- 开头的动作（攻击、佯攻、防御、挡刀、救援、脱身），照【系统记录】里的结果写谁挨了什么伤、谁把谁打倒了，别自己另编一套。怪全倒或都脱身了，写一句收束，combat 给 null。
+
 只输出一个 JSON 对象，不要代码块围栏，不要多余文字：
 {
   "scene": "这一轮的场面，中文",
@@ -50,6 +52,7 @@
   "newRooms": [{"id":"back_alley","name":"后巷","description":"窄巷，尽头的木门被木条钉死了","exits":{"south":"tavern"},"from":"tavern"}],
   "memory": [{"kind":"人事","text":"玛塔说圈门她前天还拧过"}],
   "quests": [],
+  "combat": null,
   "readyToEnd": false,
   "readyReason": "",
   "endTone": "",

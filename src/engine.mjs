@@ -497,12 +497,15 @@ const ITEM_CATEGORIES = ['工具', '消耗', '线索物', '纪念物', '杂物']
 // 背包仍然只放名字。同名物品共用一条说明，旧档不倒推分类。
 function rememberItem(state, name, info = {}) {
   const prior = Object.hasOwn(state.itemMeta, name) ? state.itemMeta[name] : null;
-  if (prior && info.category == null && info.desc == null && info.key == null) return;
+  if (prior && info.category == null && info.desc == null && info.key == null && info.stat == null && info.damage == null) return;
   const desc = typeof info.desc === 'string' ? info.desc.trim().slice(0, 120) : prior?.desc ?? '';
   const requested = info.category ?? prior?.category;
   const category = ITEM_CATEGORIES.includes(requested) && (requested !== '纪念物' || desc) ? requested : '杂物';
   const key = category === '纪念物' && (info.key ?? prior?.key) === true;
-  state.itemMeta = { ...state.itemMeta, [name]: { category, desc, key } };
+  // 武器：带伤害骰的物品可以拿来打人，没有就徒手。
+  const stat = typeof info.stat === 'string' && Object.hasOwn(playerSeeds.human.stats, info.stat) ? info.stat : prior?.stat;
+  const damage = typeof info.damage === 'string' && /^\d{0,2}d\d{1,3}(?:[+-]\d{1,3})?$/i.test(info.damage.trim()) ? info.damage.trim() : prior?.damage;
+  state.itemMeta = { ...state.itemMeta, [name]: { category, desc, key, ...(stat ? { stat } : {}), ...(damage ? { damage } : {}) } };
 }
 
 function addTitle(player, title) {
@@ -565,7 +568,7 @@ async function saveLegacy(state, gm, events) {
 export const GM_HELP =
   '写法：道具 <名字> 铁项圈 ／ 给 <名字> 铜铃｜纪念物｜能唤来旧友｜携带 ／ 拿走 <名字> 火把 ／ 血 <名字> +5 ／ 金 <名字> -3 ／ 线索 木马=托比亚斯削的 ／ ' +
   '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
-  'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了';
+  'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。';
@@ -779,6 +782,20 @@ function applyGmNote(state, body) {
       if (!notes.length) throw Error('这间屋造不出来（id 不合规或已经存在）。');
       return { notes };
     }
+    case '遭遇': case '遭遇战': {
+      const tplId = String(rest[0] ?? '').trim();
+      if (!tplId) throw Error('写法：遭遇 gray_wolf（一次最多 3 只）');
+      const logs = [];
+      const added = spawnMob(state, tplId, Math.min(3, Math.max(1, Number(rest[1]) || 1)), logs);
+      if (!added) throw Error('没有这种怪：' + tplId + '。这个世界里有：' + (Object.keys(state.creatures ?? {}).join('、') || '（没有怪物表）'));
+      return { notes: logs };
+    }
+    case '结束战斗': case '平息': {
+      if (!state.combat) throw Error('现在没有在打。');
+      state.combat = null;
+      for (const p of state.players) if (p.combatFlags) { p.combatFlags.defending = false; p.combatFlags.guarding = null; p.combatFlags.exposed = false; }
+      return ok('战斗结束。');
+    }
     default:
       throw Error('认不出「' + verb + '」这条手记。发「帮助」看能写哪些。');
   }
@@ -798,8 +815,12 @@ function copyForAction(previous) {
   const state = structuredClone(previous);
   worldOf(state);
   state.itemMeta ??= {};
+  state.combat ??= null;
+  state.creatures ??= {};
+  state.nextMobSeq ??= 1;
   for (const p of state.players) {
     p.titles ??= [];
+    p.combatFlags = { downed: false, defending: false, guarding: null, exposed: false, ...(p.combatFlags ?? {}) };
     const stats = playerStats(p);
     if (state.gmChanges && Object.keys(stats).some(key => !Object.hasOwn(p.stats ?? {}, key))) {
       state.gmChanges.push(p.name + ' 属性补全 ' + JSON.stringify(stats));
@@ -836,6 +857,7 @@ function seedPlayer(seed, role, name, room = startingRoom) {
     status: [],
     gold: seed.gold,
     room,
+    combatFlags: { downed: false, defending: false, guarding: null, exposed: false },
   };
 }
 
@@ -975,6 +997,9 @@ function startTable(lobby, game, picked, pack, draft) {
     rooms: pack.rooms,
     players,
     itemMeta: {},
+    creatures: structuredClone(pack.creatures ?? {}),
+    combat: null,
+    nextMobSeq: 1,
     pending: [],
     narrative: '',
     clock: game.clock,
@@ -991,6 +1016,7 @@ function startTable(lobby, game, picked, pack, draft) {
     trail: [],
   };
   state.worldBlock = buildWorldBlock({ rooms: state.rooms, npcs: state.npcs, roomId: game.startRoom });
+  for (const [name, meta] of Object.entries(pack.items ?? {})) rememberItem(state, name, meta ?? {});
   for (const player of players) {
     for (const name of player.inventory) {
       rememberItem(state, name, { category: ['火把', '草药包'].includes(name) ? '消耗' : '工具' });
@@ -1014,10 +1040,243 @@ function startTable(lobby, game, picked, pack, draft) {
 
 // ---------- 动作 ----------
 
+// ---------- 战斗：d20 对 AC，骰子和加减全在引擎算，裁判只写戏 ----------
+
+const COMBAT_INTENTS = ['attack', 'feint', 'defend', 'guard', 'rescue', 'flee'];
+
+function combatIntentOf(rawId) {
+  const id = String(rawId ?? '');
+  if (id.startsWith('combat-attack-')) return { intent: 'attack', target: id.slice('combat-attack-'.length) };
+  const rest = id.startsWith('combat-') ? id.slice('combat-'.length) : '';
+  if (COMBAT_INTENTS.includes(rest)) return { intent: rest };
+  return null;
+}
+
+export function spawnMob(state, templateId, count = 1, log = []) {
+  const tpl = state.creatures?.[templateId];
+  if (!tpl || typeof tpl.hp !== 'number' || typeof tpl.ac !== 'number') return null;
+  const room = state.players?.[state.current]?.room ?? state.players?.[0]?.room ?? null;
+  state.combat ??= { room, mobs: [] };
+  state.combat.mobs ??= [];
+  state.nextMobSeq ??= 1;
+  const added = [];
+  for (let i = 0; i < Math.min(4, Math.max(1, count)); i += 1) {
+    const uid = templateId + '_' + state.nextMobSeq++;
+    const mob = { uid, templateId, name: tpl.name ?? templateId, hp: tpl.hp, maxHp: tpl.hp, ac: tpl.ac };
+    state.combat.mobs.push(mob);
+    added.push(mob);
+    log.push('【遭遇】' + mob.name + '（' + uid + '）扑了上来：HP ' + mob.hp + '，AC ' + mob.ac);
+  }
+  return added;
+}
+
+function weaponOf(state, player) {
+  let best = null, bestScore = -1;
+  for (const name of player.inventory ?? []) {
+    const meta = state.itemMeta?.[name];
+    if (!meta?.damage) continue;
+    const m = /^(\d{0,2})d(\d{1,3})(?:([+-])(\d{1,3}))?$/i.exec(meta.damage);
+    if (!m) continue;
+    const score = Number(m[1] || 1) * (Number(m[2]) + 1) / 2 + (m[3] ? (m[3] === '-' ? -1 : 1) * Number(m[4]) : 0);
+    if (score > bestScore) { bestScore = score; best = { name, stat: meta.stat ?? '力', damage: meta.damage }; }
+  }
+  return best ?? { name: '', stat: '力', damage: '1d4' };
+}
+
+function pickEnemyTarget(state, mob, designated, dmgDone) {
+  if (designated) {
+    const hit = state.players.find(p => p.name === designated);
+    if (hit && !hit.combatFlags?.downed && !hit.combatFlags?.escaped) return hit;
+  }
+  let best = null, bestDmg = 0;
+  for (const [seat, row] of dmgDone) {
+    const p = state.players[seat];
+    if (!p || p.combatFlags?.downed || p.combatFlags?.escaped) continue;
+    const dmg = row[mob.uid] ?? 0;
+    if (dmg > bestDmg) { bestDmg = dmg; best = p; }
+  }
+  if (best) return best;
+  const pool = state.players.filter(p => !p.combatFlags?.downed && !p.combatFlags?.escaped);
+  if (!pool.length) return null;
+  pool.sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (b.stats.力 ?? 0) - (a.stats.力 ?? 0));
+  return pool[0];
+}
+
+export function resolveCombat(state, acts, gmCombat, log = []) {
+  for (const tplId of gmCombat?.spawnMobs ?? []) spawnMob(state, tplId, 1, log);
+  if (!state.combat || !(state.combat.mobs ?? []).some(m => m.hp > 0)) { state.combat = null; return log; }
+  for (const p of state.players) {
+    p.combatFlags ??= {};
+    p.combatFlags.defending = false;
+    p.combatFlags.guarding = null;
+    p.combatFlags.exposed = false;
+    p.combatFlags.escaped = false;
+  }
+
+  const mod = score => statModifier(score);
+  const advActors = new Set();
+  const dmgDone = new Map();
+  const moves = acts.map(act => ({ seat: act.seat, action: act.action, ...(combatIntentOf(act.action) ?? {}) })).filter(m => m.intent);
+  const order = { defend: 1, guard: 1, feint: 2, rescue: 2, flee: 2, attack: 3 };
+  moves.sort((a, b) => (order[a.intent] ?? 3) - (order[b.intent] ?? 3));
+  const attacked = new Map();
+  for (const mv of moves) {
+    if (mv.intent !== 'attack') continue;
+    const list = attacked.get(mv.target) ?? [];
+    list.push(mv.seat); attacked.set(mv.target, list);
+  }
+
+  for (const mv of moves) {
+    const actor = state.players[mv.seat];
+    if (!actor) continue;
+    const flags = actor.combatFlags;
+    if (mv.intent === 'defend') { flags.defending = true; log.push('【姿态】' + actor.name + ' 沉住气，摆出防御姿势（这一轮挨打吃劣势）'); continue; }
+    if (mv.intent === 'guard') {
+      const mate = state.players.find((p, seat) => seat !== mv.seat);
+      flags.guarding = mate && !mate.combatFlags?.downed ? mate.name : null;
+      log.push(flags.guarding ? '【援护】' + actor.name + ' 跨步挡在 ' + mate.name + ' 身前' : '（没有人需要挡这一下）');
+      continue;
+    }
+    if (flags.downed && ['attack', 'feint', 'rescue'].includes(mv.intent)) {
+      log.push('（' + actor.name + ' 倒在地上，这一下使不出来）');
+      continue;
+    }
+    if (mv.intent === 'feint') {
+      const mate = state.players.find((p, seat) => seat !== mv.seat);
+      const m = mod(actor.stats.敏 ?? 10);
+      const r = rollDice('1d20', 11, m);
+      if (r?.success && mate) { advActors.add(mate.name); log.push('【佯攻】' + actor.name + ' 掷 ' + r.kept.join('/') + (m >= 0 ? '+' : '') + m + ' = ' + r.total + ' vs 11，晃开了敌人的注意——' + mate.name + ' 这一轮攻击有优势'); }
+      else if (r) log.push('【佯攻落空】' + actor.name + ' 掷 ' + r.total + ' vs 11，没能引开敌人');
+      continue;
+    }
+    if (mv.intent === 'rescue') {
+      const mate = state.players.find((p, seat) => seat !== mv.seat);
+      if (!mate?.combatFlags?.downed) { log.push('（没有人倒地，不用救）'); continue; }
+      const m = mod(actor.stats.力 ?? 10);
+      const r = rollDice('1d20', 10, m);
+      if (r?.success) {
+        mate.combatFlags.downed = false;
+        const heal = rollDice('1d4')?.total ?? 1;
+        mate.hp = Math.min(mate.maxHp, mate.hp + heal);
+        log.push('【救起】' + actor.name + ' 把 ' + mate.name + ' 拉了起来（掷 ' + r.total + ' vs 10），' + mate.name + ' 回了 ' + heal + ' 点血（HP ' + mate.hp + '/' + mate.maxHp + '）');
+      } else if (r) log.push('【扶不起来】' + actor.name + ' 掷 ' + r.total + ' vs 10，没能把 ' + mate?.name + ' 拉起来');
+      continue;
+    }
+    if (mv.intent === 'flee') {
+      const m = mod(actor.stats.敏 ?? 10);
+      const r = rollDice('1d20', 12, m);
+      if (r?.success) { flags.escaped = true; log.push('【脱身】' + actor.name + ' 甩开了敌人（掷 ' + r.total + ' vs 12）'); }
+      else if (r) { flags.exposed = true; log.push('【脱身失败】' + actor.name + ' 没甩开（掷 ' + r.total + ' vs 12），背对着敌人，破绽大露'); }
+      continue;
+    }
+    if (mv.intent === 'attack') {
+      const mob = (state.combat.mobs ?? []).find(x => x.uid === mv.target && x.hp > 0);
+      if (!mob) { log.push('【挥空】' + actor.name + ' 要打的那只已经不在了'); continue; }
+      const weapon = weaponOf(state, actor);
+      const atkMod = mod(actor.stats[weapon.stat] ?? 10);
+      const list = attacked.get(mv.target) ?? [];
+      const adv = advActors.has(actor.name) || (list.length >= 2 && list[list.length - 1] === mv.seat);
+      const roll = rollDice(adv ? '2d20kh1' : '1d20');
+      const raw = roll.kept[0];
+      const total = raw + atkMod;
+      const crit = raw === 20;
+      const hit = raw !== 1 && (crit || total >= mob.ac);
+      if (!hit) { log.push('【未命中】' + actor.name + ' 用' + (weapon.name || '徒手') + '打 ' + mob.name + '：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + mob.ac); continue; }
+      let dmg = rollDice(weapon.damage)?.total ?? 0;
+      if (crit) dmg += rollDice(weapon.damage)?.total ?? 0;
+      dmg = Math.max(1, dmg + atkMod);
+      mob.hp = Math.max(0, mob.hp - dmg);
+      const row = dmgDone.get(mv.seat) ?? {};
+      row[mob.uid] = (row[mob.uid] ?? 0) + dmg;
+      dmgDone.set(mv.seat, row);
+      log.push('【' + (crit ? '暴击' : '命中') + '】' + actor.name + ' 用' + (weapon.name || '徒手') + '打中 ' + mob.name + '：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + mob.ac + (adv ? '（优势）' : '') + '，伤 ' + dmg + '（' + mob.name + ' 剩 ' + mob.hp + '/' + mob.maxHp + '）');
+    }
+  }
+
+  // 阵亡清理与掉落
+  const survivors = [];
+  for (const mob of state.combat.mobs) {
+    if (mob.hp > 0) { survivors.push(mob); continue; }
+    const tpl = state.creatures?.[mob.templateId] ?? {};
+    let killer = null, most = 0;
+    for (const [seat, row] of dmgDone) if ((row[mob.uid] ?? 0) > most) { most = row[mob.uid]; killer = state.players[seat]; }
+    log.push('【击倒】' + mob.name + ' 倒下了');
+    for (const name of tpl.rewards ?? []) {
+      if (!name) continue;
+      if (killer && !killer.inventory.includes(name)) killer.inventory.push(name);
+      rememberItem(state, name, { category: '杂物' });
+      log.push('【战利品】' + (killer?.name ?? '他们') + ' 得了「' + name + '」');
+    }
+  }
+  state.combat.mobs = survivors;
+  if (!survivors.length) { state.combat = null; log.push('【战斗结束】这一场的威胁清掉了'); return log; }
+  if (state.players.every(p => p.combatFlags?.escaped)) { state.combat = null; log.push('【脱离战斗】两个人都甩开了，这一战到此为止'); return log; }
+
+  // 怪物反击
+  const byUid = new Map((gmCombat?.enemyActions ?? []).map(x => [x.mobUid, x]).filter(([k]) => k));
+  for (const mob of survivors) {
+    const tpl = state.creatures?.[mob.templateId] ?? {};
+    const attack = tpl.attack ?? {};
+    const target0 = pickEnemyTarget(state, mob, byUid.get(mob.uid)?.target, dmgDone);
+    if (!target0) continue;
+    let target = target0;
+    let acBonus = 0;
+    const guardian = state.players.find(p => p !== target && p.combatFlags?.guarding === target.name && !p.combatFlags?.downed);
+    if (guardian) { log.push('【援护】' + guardian.name + ' 挺身挡下 ' + mob.name + ' 这一下'); target = guardian; acBonus = 2; }
+    const ac = 10 + mod(target.stats.敏 ?? 10) + acBonus;
+    const mode = target.combatFlags?.defending ? '2d20kl1' : target.combatFlags?.exposed ? '2d20kh1' : '1d20';
+    const roll = rollDice(mode);
+    const raw = roll.kept[0];
+    const bonus = Number(attack.bonus ?? 0);
+    const total = raw + bonus;
+    const crit = raw === 20;
+    const hit = raw !== 1 && (crit || total >= ac);
+    if (!hit) { log.push('【挡下】' + mob.name + ' 冲 ' + target.name + ' 扑来：掷 ' + roll.rolls.join('/') + '+' + bonus + ' = ' + total + ' vs AC ' + ac + '，没打中'); continue; }
+    const dmgNotation = attack.damage ?? '1d4';
+    let dmg = rollDice(dmgNotation)?.total ?? 1;
+    if (crit) dmg += rollDice(dmgNotation)?.total ?? 1;
+    target.hp = Math.max(0, target.hp - dmg);
+    log.push('【受击】' + mob.name + ' 的' + (attack.label ?? '攻击') + (crit ? '（暴击）' : '') + '命中 ' + target.name + '：伤 ' + dmg + '（HP ' + target.hp + '/' + target.maxHp + '）');
+    if (target.hp === 0 && !target.combatFlags.downed) {
+      target.combatFlags.downed = true;
+      log.push('【倒地】' + target.name + ' 撑不住倒下了，要靠同伴拉一把');
+    }
+  }
+  if (state.players.every(p => p.combatFlags?.downed)) log.push('【全军覆没】两个人都倒下了，得靠外人或时间');
+  return log;
+}
+
+function combatOnlyActions(state, player) {
+  const tail = [
+    { id: 'free', label: '做点别的', payload: { type: 'text', label: '想做的事' } },
+    { id: 'ask', label: '问裁判一句', payload: { type: 'text', required: true, label: '要问的话' } },
+    { id: 'gmnote', label: '写一条 GM 手记', payload: { type: 'text', required: true, label: '手记' } },
+    { id: 'finish', label: '就此收手（结束这一局）', payload: { type: 'text', label: '收局方式（要判定就填 verdict）' } },
+  ];
+  if (player.combatFlags?.downed) {
+    return [{ id: 'free', label: '撑起来喊一声', payload: { type: 'text', label: '想做的事' } }, ...tail.slice(1)];
+  }
+  const list = [];
+  for (const mob of state.combat?.mobs ?? []) {
+    if (mob.hp > 0) list.push({ id: 'combat-attack-' + mob.uid, label: '对' + mob.name + '动手（HP ' + mob.hp + '/' + mob.maxHp + '，AC ' + mob.ac + '）' });
+  }
+  const mate = state.players.find((p, seat) => seat !== state.current);
+  if (mate && !mate.combatFlags?.downed) {
+    list.push({ id: 'combat-feint', label: '佯攻，给同伴造一次优势' });
+    list.push({ id: 'combat-guard', label: '挡在同伴身前' });
+  }
+  list.push({ id: 'combat-defend', label: '摆防御，稳住这一轮' });
+  if (mate?.combatFlags?.downed) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
+  list.push({ id: 'combat-flee', label: '脱身逃走' });
+  for (const item of list) item.payload = { type: 'text', label: '补充一句（可省）' };
+  return [...list, ...tail];
+}
+
 export function legalActions(state) {
   const player = state.players[state.current];
   const table = roomsOf(state);
   const room = table[player.room];
+  if (state.combat?.mobs?.some(m => m.hp > 0) || player.combatFlags?.downed) return combatOnlyActions(state, player);
   const list = [
     { id: 'look', label: '察看四周' },
     { id: 'search', label: '仔细搜查这里' },
@@ -1691,6 +1950,7 @@ export async function act(previous, actionId, payload) {
     const detailLevel = state.gmDetail ?? currentDetail();
     const gm = fillGmTokens(await judgeTurn(state, acts, detailLevel), state);
     applyGmEffects(state, gm, detail, state.assist ?? null);
+    resolveCombat(state, acts, gm.combat, detail);
     detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
     detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
     state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
@@ -1754,6 +2014,7 @@ export function view(state) {
     status: (p.status ?? []).map(item => ({ ...item })),
     gold: p.gold,
     spot: p.spot ?? null,
+    combatFlags: { downed: p.combatFlags?.downed === true, defending: p.combatFlags?.defending === true },
   }));
   return {
     board: {
@@ -1790,6 +2051,9 @@ export function view(state) {
       flags: { ...state.flags },
       pending: state.pending.map(a => ({ name: a.name, label: a.label })),
       assist: state.assist ?? null,
+      combat: state.combat && (state.combat.mobs ?? []).some(m => m.hp > 0)
+        ? { mobs: state.combat.mobs.filter(m => m.hp > 0).map(m => ({ uid: m.uid, name: m.name, hp: m.hp, maxHp: m.maxHp, ac: m.ac })) }
+        : null,
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
       artKey: bindArt(state).artKey,
@@ -1837,6 +2101,7 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
     已知线索: desk.board?.flags ?? {},
     出口: desk.board?.room?.exits?.map(e => `${e.label}→${e.toName}`),
     同屋的人: (desk.board?.npcsHere ?? []).map(n => n.name),
+    战斗: desk.board?.combat ? { 怪: desk.board.combat.mobs.map(m => m.uid + ' ' + m.name + ' HP ' + m.hp + '/' + m.maxHp + ' AC ' + m.ac), 动作: 'combat-attack-… 是打某只怪；combat-defend 防御，combat-feint 佯攻，combat-guard 挡刀，combat-rescue 救人，combat-flee 脱身' } : undefined,
     屋内分区: (desk.board?.room?.spots ?? []).map(s => s.name + (s.who?.length ? '（' + s.who.join('、') + '）' : '')),
     团队总结: desk.board?.summary ?? undefined,
     结局: desk.finished ? desk.board?.ending || '已结束' : undefined,

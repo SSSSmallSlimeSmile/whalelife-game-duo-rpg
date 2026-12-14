@@ -1,0 +1,50 @@
+{
+  "rat": {
+    "name": "狂鼠",
+    "ac": 10,
+    "hp": 12,
+    "attack": { "bonus": 2, "damage": "1d6+1", "label": "啃咬" },
+    "traits": ["成群才敢扑上来"],
+    "rewards": ["狂鼠的牙"]
+  },
+  "corpse_crow": {
+    "name": "腐尸鸦",
+    "ac": 10,
+    "hp": 12,
+    "attack": { "bonus": 2, "damage": "1d6+1", "label": "啄" },
+    "traits": [],
+    "rewards": ["乌鸦的黑羽"]
+  },
+  "gray_wolf": {
+    "name": "灰狼",
+    "ac": 11,
+    "hp": 14,
+    "attack": { "bonus": 3, "damage": "1d8+2", "label": "撕咬" },
+    "traits": ["闻着血腥追到底"],
+    "rewards": ["狼皮", "完整的狼牙"]
+  },
+  "bandit": {
+    "name": "巡逻匪徒",
+    "ac": 11,
+    "hp": 14,
+    "attack": { "bonus": 3, "damage": "1d8+2", "label": "砍刀" },
+    "traits": [],
+    "rewards": ["生锈的铁钥匙"]
+  },
+  "armored_hound": {
+    "name": "装甲猎犬",
+    "ac": 12,
+    "hp": 20,
+    "attack": { "bonus": 4, "damage": "1d10+2", "label": "扑咬" },
+    "traits": ["护甲厚，牙口刁"],
+    "rewards": ["猎犬的颈圈"]
+  },
+  "bandit_leader": {
+    "name": "独眼盗匪头目",
+    "ac": 13,
+    "hp": 20,
+    "attack": { "bonus": 4, "damage": "1d10+3", "label": "重砍" },
+    "traits": ["血掉到一半会更狠"],
+    "rewards": ["独眼头目的戒指"]
+  }
+}

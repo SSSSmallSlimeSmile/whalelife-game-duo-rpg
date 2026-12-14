@@ -65,6 +65,12 @@ export function loadWorld(id, dir = worldDirectory(id)) {
   const map = record(readJson(dir, 'map.json').rooms, 'rooms');
   const cast = record(readJson(dir, 'npcs.json'), 'npcs');
   const scripts = record(readJson(dir, 'scenarios.json'), 'scenarios');
+  // 怪物和武器是可选的：没有这两个文件的世界（轨道站）照常开，只是打不了架。
+  let creatures = {}, items = {};
+  for (const [file, key] of [['creatures.json', 'creatures'], ['items.json', 'items']]) {
+    try { const got = record(readJson(dir, file), key); if (key === 'creatures') creatures = got; else items = got; }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+  }
   if (typeof startingRoom !== 'string' || !Object.hasOwn(map, startingRoom)) throw Error('起始屋不存在：' + startingRoom);
   if (typeof attireEra !== 'string' || !attireEra.trim()) throw Error('这个世界包不完整，缺 attireEra');
   if (!Object.keys(cast).length) throw Error('这个世界包不完整，缺 npcs');
@@ -125,7 +131,7 @@ export function loadWorld(id, dir = worldDirectory(id)) {
       synthesized: true,
     };
   }
-  return { ...meta, rooms, npcs, scenarios, worldArt: { attireEra, npcs: looks, rooms: roomArt } };
+  return { ...meta, rooms, npcs, scenarios, creatures, items, worldArt: { attireEra, npcs: looks, rooms: roomArt } };
 }
 
 // 兼容层和缺字段的历史存档共用这一份模板；每张桌各自持有副本。

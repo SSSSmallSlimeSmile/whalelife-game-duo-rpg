@@ -1,0 +1,10 @@
+{
+  "匕首": { "category": "工具", "desc": "短刃，贴身快刺", "stat": "敏", "damage": "1d6" },
+  "小刀": { "category": "工具", "desc": "刃薄而利的小刀，贴身很快", "stat": "敏", "damage": "1d6" },
+  "火把": { "category": "消耗", "desc": "抡起来能砸人，也能照路", "stat": "力", "damage": "1d4" },
+  "伐木斧": { "category": "工具", "desc": "沉重的铁斧，刃口有些卷", "stat": "力", "damage": "1d8" },
+  "猎刀": { "category": "工具", "desc": "锋利短刃，适合贴身快刺", "stat": "敏", "damage": "1d8" },
+  "手斧": { "category": "工具", "desc": "单手小斧，劈起来有分量", "stat": "力", "damage": "1d8" },
+  "短弓": { "category": "工具", "desc": "林子里用的短弓", "stat": "敏", "damage": "1d8" },
+  "木棍": { "category": "工具", "desc": "一根结实的木棍", "stat": "力", "damage": "1d4" }
+}

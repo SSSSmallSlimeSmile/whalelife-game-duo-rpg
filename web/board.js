@@ -1664,8 +1664,17 @@ function statusLine(view) {
   for (const player of view.players ?? []) {
     const chip = el('span', 'wd-chip' + (player.seat === view.current && !view.finished ? ' wd-chip-on' : ''));
     chip.append(el('span', 'wd-chip-name', player.name));
-    chip.append(el('span', 'wd-chip-meta', `HP ${player.hp}/${player.maxHp} · ${player.roomName ?? '?'}`));
+    chip.append(el('span', 'wd-chip-meta', `HP ${player.hp}/${player.maxHp} · ${player.roomName ?? '?'}` + (player.combatFlags?.downed ? ' · 倒地' : '')));
     bar.append(chip);
+  }
+  const fighting = view.board?.combat;
+  if (fighting?.mobs?.length) {
+    const box = el('span', 'wd-status-combat');
+    box.append(el('span', 'wd-mob-tag', '⚔ 战斗'));
+    for (const mob of fighting.mobs) {
+      box.append(el('span', 'wd-mob-chip', mob.name + ' ' + mob.hp + '/' + mob.maxHp));
+    }
+    bar.append(box);
   }
   return bar;
 }
@@ -3197,7 +3206,104 @@ async function openScenarioPack(worldOf, onSaved) {
   await paint();
 }
 
-async function openSaves() {
+// 回放：直接读这一局的真存档，按回合摊出来，不跳去官方那张列表页。
+let replayReturn = null;
+const REPLAY_NOISE = /^(刷新剧本|放弃这一桌|GM：写法：|2 位玩家已入座)/;
+async function openReplay(matchId) {
+  const mask = el('div', 'wd-sheet-mask');
+  const sheet = el('section', 'wd-sheet wd-replay-sheet');
+  const head = el('div', 'wd-sheet-head');
+  const close = el('button', 'wd-btn wd-sheet-close', '收起');
+  const back = el('button', 'wd-btn wd-replay-back', '← 返回存档');
+  const acts = el('div', 'wd-sheet-actions');
+  acts.append(back, close);
+  head.append(el('h3', 'wd-sheet-title', '回放'), acts);
+  const body = el('div', 'wd-sheet-body wd-replay-body');
+  body.append(el('p', 'wd-saves-msg', '正在翻这一局的记录…'));
+  sheet.append(head, body);
+  mask.append(sheet);
+  document.body.append(mask);
+  const shut = () => { mask.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = event => { if (event.key === 'Escape') { event.stopPropagation(); shut(); } };
+  close.onclick = shut;
+  back.onclick = () => { const r = replayReturn; replayReturn = null; shut(); openSaves(r); };
+  mask.addEventListener('click', event => { if (event.target === mask) shut(); });
+  document.addEventListener('keydown', onKey, true);
+  makeDraggable(sheet, head, 'replay');
+
+  let match;
+  try {
+    const url = new URL('/plugins/games/api', location.origin);
+    url.searchParams.set('id', matchId);
+    const res = await fetch(url);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw Error(json?.error || ('HTTP ' + res.status));
+    match = json?.match;
+  } catch (e) {
+    body.replaceChildren(el('p', 'wd-saves-msg', '翻不到这一局的记录：' + (e?.message || e)));
+    return;
+  }
+  if (!match) { body.replaceChildren(el('p', 'wd-saves-msg', '没有这一局的记录。')); return; }
+
+  const events = Array.isArray(match.events) ? match.events : [];
+  const moves = Array.isArray(match.moves) ? match.moves : [];
+  const view = match.view || moves.at(-1)?.view || {};
+  const board = view.board || {};
+  const names = {};
+  for (const p of (view.players || [])) if (p && p.seat != null) names[p.seat] = p.name;
+
+  const groups = new Map();
+  for (const ev of events) {
+    if (!ev || !(ev.round >= 1) || ev.kind === 'system') continue;
+    const text = String(ev.text ?? '').trim();
+    if (!text || REPLAY_NOISE.test(text)) continue;
+    if (!groups.has(ev.round)) groups.set(ev.round, []);
+    groups.get(ev.round).push(ev);
+  }
+  const narrByRound = new Map();
+  for (const mv of moves) {
+    const r = mv?.round;
+    const nar = mv?.view?.board?.narrative;
+    if (r >= 1 && nar) narrByRound.set(r, nar);
+  }
+  const rounds = [...new Set([...groups.keys(), ...narrByRound.keys()])].sort((a, b) => a - b);
+
+  body.replaceChildren();
+  const when = match.startedAt ? match.startedAt.slice(0, 16).replace('T', ' ') : '';
+  const stateText = match.finished ? (match.abandoned || view.phase === 'lobby' ? '门厅没收就散了' : '已收局') : (match.suspended ? '已搁置' : '未结束');
+  const titleText = board.scenario?.title || match.title || '双人跑团';
+  const meta = el('div', 'wd-replay-meta');
+  meta.append(el('strong', '', titleText), el('span', '', [when, stateText, rounds.length ? '共 ' + rounds.length + ' 轮' : ''].filter(Boolean).join(' · ')));
+  body.append(meta);
+  if (!rounds.length) {
+    body.append(el('p', 'wd-saves-msg', view.phase === 'lobby' ? '这一局在门厅就散了，没开场。' : '这一局没有留下回合记录。'));
+    return;
+  }
+  for (const round of rounds) {
+    const box = el('section', 'wd-sheet-round wd-replay-round');
+    box.append(el('div', 'wd-sheet-tag', '第 ' + round + ' 轮'));
+    for (const ev of (groups.get(round) || [])) {
+      const row = el('p', 'wd-replay-ev' + (ev.kind === 'chat' ? ' is-chat' : ''));
+      if (ev.kind === 'chat') {
+        row.append(el('b', '', (names[ev.seat] || '同桌') + '：'), document.createTextNode(ev.text));
+      } else {
+        row.append(document.createTextNode(ev.text));
+      }
+      box.append(row);
+    }
+    const nar = narrByRound.get(round);
+    if (nar) box.append(el('p', 'wd-replay-scene', String(nar).trim()));
+    body.append(box);
+  }
+  const ending = String(board.ending || moves.at(-1)?.view?.board?.ending || '').trim();
+  if (ending) {
+    const end = el('section', 'wd-replay-end');
+    end.append(el('div', 'wd-sheet-tag', '结局'), el('p', 'wd-replay-scene', ending));
+    body.append(end);
+  }
+}
+
+async function openSaves(restore = null) {
   const mask = el('div', 'wd-sheet-mask');
   const sheet = el('div', 'wd-sheet wd-saves-sheet');
   const head = el('div', 'wd-sheet-head');
@@ -3206,9 +3312,10 @@ async function openSaves() {
   head.append(close);
   const tabs = el('div', 'wd-saves-tabs');
   const tabMatch = el('button', 'wd-btn wd-saves-tab is-on', '对局存档');
+  const tabPark = el('button', 'wd-btn wd-saves-tab', '搁置中');
   const tabSnap = el('button', 'wd-btn wd-saves-tab', '存档位');
-  tabMatch.type = 'button'; tabSnap.type = 'button';
-  tabs.append(tabMatch, tabSnap);
+  tabMatch.type = 'button'; tabSnap.type = 'button'; tabPark.type = 'button';
+  tabs.append(tabMatch, tabPark, tabSnap);
   const body = el('div', 'wd-sheet-body');
   const foot = el('div', 'wd-saves-foot');
   const menu = el('button', 'wd-btn wd-btn-main', '回到剧本菜单');
@@ -3231,16 +3338,37 @@ async function openSaves() {
   let active = null;
   try { active = (await tableCommand())?.active ?? null; } catch { active = null; }
 
+  // 平台 0.1.15 起能搁置 / 恢复：把当前这桌搁到一边，再把选中的那一局恢复出来。
+  async function switchMatch(save, status) {
+    const say = text => { if (status?.isConnected) status.textContent = text; };
+    say('先看这一桌的现状…');
+    const cur = (await tableCommand()).active;
+    if (cur && cur.id !== save.id && !cur.finished) {
+      say('先把当前这一桌搁到一边…');
+      await tableCommand({ op: 'suspend', id: cur.id, version: cur.version });
+    }
+    let v = Number(save.version) || 0;
+    if (!save.suspended) {
+      say('先把这一局挂起一下…');
+      await tableCommand({ op: 'suspend', id: save.id, version: v });
+      v += 1;
+    }
+    say('正在切到这一局…');
+    await tableCommand({ op: 'resume', id: save.id, version: v });
+    location.href = BASE + 'table';
+  }
+
   const paintMatches = async () => {
     body.replaceChildren(el('p', 'wd-saves-msg', '正在翻存档…'));
     let data;
     try { data = await postGame('saves', {}); }
     catch (e) { body.replaceChildren(el('p', 'wd-saves-msg', '没翻到存档：' + e.message)); return; }
     if (!mask.isConnected) return;
-    const saves = Array.isArray(data.saves) ? data.saves : [];
+    const all = Array.isArray(data.saves) ? data.saves : [];
+    const saves = all.filter(save => !(save.suspended && !save.finished));
     body.replaceChildren();
     if (!saves.length) {
-      body.append(el('p', 'wd-saves-msg', '这个会话里还没有存档。开一局之后，这里会列出每一桌。'));
+      body.append(el('p', 'wd-saves-msg', all.length ? '没有对局存档了——搁置的那些在「搁置中」那一栏。' : '这个会话里还没有存档。开一局之后，这里会列出每一桌。'));
       return;
     }
     for (const save of saves) {
@@ -3248,22 +3376,37 @@ async function openSaves() {
       const when = save.startedAt ? save.startedAt.slice(0, 16).replace('T', ' ') : '';
       const state = save.finished
         ? (save.abandoned ? '门厅没收就散了' : '已收局')
-        : save.phase === 'lobby' ? '门厅还开着，没开场' : '玩到第 ' + save.round + ' 轮';
+        : (save.phase === 'lobby' ? '门厅还开着，没开场' : '玩到第 ' + save.round + ' 轮') + (save.suspended ? '（已搁置）' : '');
       const row = el('article', 'wd-save' + (isActive ? ' is-active' : ''));
       const main = el('div', 'wd-save-main');
       main.append(el('h4', '', save.title), el('p', '', state + (when ? ' · ' + when : '')));
       row.append(main);
-      const enter = el('button', 'wd-btn', isActive && !save.finished ? '回到这一桌' : save.finished ? '看回放' : '进不去');
+      const line = el('p', 'wd-saves-msg', '');
+      const enter = el('button', 'wd-btn', isActive && !save.finished ? '回到这一桌' : save.finished ? '看回放' : '切到这一局');
       if (isActive && !save.finished) {
         enter.onclick = () => location.assign(BASE + 'table');
       } else if (save.finished) {
-        enter.onclick = () => { shut(); document.getElementById('history-tab')?.click(); };
+        enter.onclick = () => { replayReturn = { tab: 'match', scroll: sheet.scrollTop }; shut(); openReplay(save.id); };
       } else {
-        enter.disabled = true;
-        enter.title = '平台只认最近的一桌；这一局要先经过「游戏桌」恢复。';
+        enter.onclick = async () => {
+          if (enter.dataset.armed !== '1') {
+            enter.dataset.armed = '1';
+            enter.textContent = '再点一次：搁起当前这桌，切过去';
+            line.textContent = '切过去会把当前这张桌搁到一边（不收局、不写感想），之后还能从这张表里切回来。';
+            return;
+          }
+          enter.disabled = true;
+          try { await switchMatch(save, line); }
+          catch (error) {
+            enter.disabled = false;
+            enter.dataset.armed = '';
+            enter.textContent = '切到这一局';
+            line.textContent = '没切成：' + (error?.message || error);
+          }
+        };
       }
       row.append(enter);
-      body.append(row);
+      body.append(row, line);
     }
   };
 
@@ -3332,14 +3475,66 @@ async function openSaves() {
     }
   };
 
+  const paintPark = async () => {
+    body.replaceChildren(el('p', 'wd-saves-msg', '正在翻搁置的局…'));
+    let data;
+    try { data = await postGame('saves', {}); }
+    catch (e) { body.replaceChildren(el('p', 'wd-saves-msg', '没翻到存档：' + e.message)); return; }
+    if (!mask.isConnected) return;
+    const park = (Array.isArray(data.saves) ? data.saves : []).filter(save => save.suspended && !save.finished);
+    body.replaceChildren();
+    body.append(el('p', 'wd-saves-msg', '搁置的局：不收局、不写感想，切过去接着玩。切的时候会把当前这桌搁到一边。'));
+    if (!park.length) {
+      body.append(el('p', 'wd-saves-msg', '现在没有搁置的局。在桌上「局内 → 搁置这一局」可以把它挂起来。'));
+      return;
+    }
+    for (const save of park) {
+      const when = save.startedAt ? save.startedAt.slice(0, 16).replace('T', ' ') : '';
+      const state = save.phase === 'lobby' ? '门厅还开着，没开场' : '玩到第 ' + save.round + ' 轮';
+      const row = el('article', 'wd-save');
+      const main = el('div', 'wd-save-main');
+      main.append(el('h4', '', save.title), el('p', '', state + (when ? ' · ' + when : '')));
+      row.append(main);
+      const line = el('p', 'wd-saves-msg', '');
+      const enter = el('button', 'wd-btn wd-btn-main', '切到这一局');
+      enter.type = 'button';
+      enter.onclick = async () => {
+        if (enter.dataset.armed !== '1') {
+          enter.dataset.armed = '1';
+          enter.textContent = '再点一次：搁起当前这桌，切过去';
+          line.textContent = '切过去会把当前这张桌搁到一边（不收局、不写感想），之后还能从这张表里切回来。';
+          return;
+        }
+        enter.disabled = true;
+        try { await switchMatch(save, line); }
+        catch (error) {
+          enter.disabled = false;
+          enter.dataset.armed = '';
+          enter.textContent = '切到这一局';
+          line.textContent = '没切成：' + (error?.message || error);
+        }
+      };
+      row.append(enter);
+      body.append(row, line);
+    }
+  };
+
   const paintTab = which => {
     tabMatch.classList.toggle('is-on', which === 'match');
+    tabPark.classList.toggle('is-on', which === 'park');
     tabSnap.classList.toggle('is-on', which === 'snap');
-    return which === 'snap' ? paintSnaps() : paintMatches();
+    return which === 'snap' ? paintSnaps() : which === 'park' ? paintPark() : paintMatches();
   };
   tabMatch.onclick = () => void paintTab('match');
+  tabPark.onclick = () => void paintTab('park');
   tabSnap.onclick = () => void paintTab('snap');
-  void paintTab('match');
+  const startTab = restore?.tab === 'snap' || restore?.tab === 'park' ? restore.tab : 'match';
+  void paintTab(startTab).then(() => {
+    if (!restore || !restore.scroll) return;
+    const put = () => { if (sheet.isConnected) sheet.scrollTop = restore.scroll; };
+    put();
+    requestAnimationFrame(put);
+  });
 }
 function renderLobby(root, match, allowAbandon = false) {
   root.classList.add('wd-lobby');
