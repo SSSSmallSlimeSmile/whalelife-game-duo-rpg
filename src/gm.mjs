@@ -683,9 +683,12 @@ export function composeNarrative(gm, { detail = 1, names } = {}) {
 export function applyNames(text, seats = {}) {
   const human = String(seats?.human ?? '').trim();
   const whale = String(seats?.whale ?? '').trim();
-  return String(text ?? '')
-    .replace(/\{\{HUMAN\}\}/g, human || '玩家一')
-    .replace(/\{\{WHALE\}\}/g, whale || '玩家二');
+  const names = { HUMAN: human || '玩家一', WHALE: whale || '玩家二' };
+  // JSON 示例里只转义字符串内容，叙述里的名字保持原文。回调避免把名字中的 $& 当替换指令。
+  return String(text ?? '').replace(/"(?:\\.|[^"\\\n])*"|\{\{(?:HUMAN|WHALE)\}\}/g, part => {
+    if (!part.startsWith('"')) return names[part.slice(2, -2)];
+    return part.replace(/\{\{(HUMAN|WHALE)\}\}/g, (_, role) => JSON.stringify(names[role]).slice(1, -1));
+  });
 }
 
 /** 从这一局的 players 里取两位的名字。 */

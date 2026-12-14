@@ -383,14 +383,15 @@ export async function apply(ctx: any) {
     catch { return []; }
   }
 
-  // 正在玩的那一局：gameId 是本插件、没 finished、phase 是 table，取最后开的那张。
-  async function liveMatch() {
+  // 新页面按本桌编号取，旧页面没传编号时仍从未搁置的对局里选。
+  async function liveMatch(matchId?: string) {
     let best: any = null;
     for (const name of await matchFiles()) {
+      if (matchId !== undefined && name !== matchId + '.json') continue;
       try {
         const match = JSON.parse(await readFile(new URL(name, savesDir), 'utf8'));
         if (match?.gameId !== id || match.id + '.json' !== name) continue;
-        if (match.finished === true || match?.state?.phase !== 'table') continue;
+        if (match.finished === true || match.suspendedAt || match?.state?.phase !== 'table') continue;
         if (!best || String(match.startedAt ?? '') >= String(best.startedAt ?? '')) best = match;
       } catch { /* 坏档跳过，不拖累整张清单 */ }
     }
@@ -410,7 +411,7 @@ export async function apply(ctx: any) {
 
   // 存一份：从当前正在玩的那局抄整份 state，不挑字段（记忆簿也带上）。
   post('saves/snapshot', async (payload: any) => {
-    const match = await liveMatch();
+    const match = await liveMatch(payload?.matchId);
     if (!match) throw Error('现在桌上没有正在玩的一局，先开一桌再存。');
     const state = match.state ?? {};
     const snapId = randomUUID().replace(/-/g, '').slice(0, 16);
@@ -441,6 +442,8 @@ export async function apply(ctx: any) {
         if (rec?.id !== hit[1]) continue;
         snaps.push({
           id: rec.id, label: String(rec.label ?? ''), worldId: String(rec.worldId ?? ''),
+          inviteWhale: Array.isArray(rec.state?.players)
+            ? rec.state.players.some((p: any) => p?.role === 'whale') : rec.state?.seating?.inviteWhale !== false,
           scenario: String(rec.scenario ?? ''), round: Number(rec.round) || 0,
           savedAt: String(rec.savedAt ?? ''), matchId: String(rec.matchId ?? ''),
         });
@@ -855,7 +858,7 @@ export async function apply(ctx: any) {
 
   // 文件名反解。人像带构图，多人带人数，位置固定才不会互相误认。
   function parseArtName(name: string) {
-    let hit = /^r(\d{2,5})-portrait(?:-([^.]+?))?(?:-(upper|cowboy|full))?\.png$/.exec(name);
+    let hit = /^r(\d{2,5})-portrait(?:-([^.]+?))?(?:-(upper|cowboy|full|free))?\.png$/.exec(name);
     if (hit) return { round: Number(hit[1]), kind: 'portrait', who: hit[2] ?? '', frame: hit[3] ?? 'upper', party: 'two' };
     hit = /^r(\d{2,5})-group(?:-(solo|three|all))?(?:-([^.]+?))?\.png$/.exec(name);
     if (hit) return { round: Number(hit[1]), kind: 'group', who: hit[3] ?? '', frame: 'upper', party: hit[2] ?? 'two' };
@@ -875,10 +878,12 @@ export async function apply(ctx: any) {
     let seats: any = {};
     try {
       const raw = await readFile(new URL(matchId + '.json', new URL('../../data/matches/', dir)), 'utf8');
-      const players: any[] = JSON.parse(raw)?.state?.players ?? [];
+      const match = JSON.parse(raw);
+      const players: any[] = match?.state?.players ?? [];
       const human = players.find(p => p?.role === 'human')?.name;
       const whale = players.find(p => p?.role === 'whale')?.name;
-      seats = { human: String(human ?? ''), whale: String(whale ?? '') };
+      seats = { human: String(human ?? ''), whale: String(whale ?? ''),
+        whaleLabel: match?.view?.players?.find((p: any) => p.role === 'whale')?.name };
       seatsCache.set(matchId, { at: Date.now(), seats });
     } catch { /* 读不到就当没名字，后面按旧名回落 */ }
     return seats;
@@ -898,10 +903,15 @@ export async function apply(ctx: any) {
     // 多人每一位单独挑，名单用 + 串起来，例如 你+同伴、同伴+玛塔。
     const castIn: string[] = kind === 'group' && Array.isArray(payload.cast)
       ? payload.cast.map((name: any) => String(name ?? '').trim()).filter(Boolean) : [];
-    const who: string = kind === 'portrait' ? String(payload.who ?? '').trim()
-      : kind === 'group' ? (castIn.length ? castIn.join('+') : String(payload.who ?? '').trim()) : '';
+    // 平台显示的人格名可能不同于本桌名字。文件名不能直接带路径符或构图分隔符。
+    const subject = (name: string) => {
+      const value = name === seats.whaleLabel && seats.whale && name !== seats.human ? seats.whale : name;
+      return /[<>:"/\\|?*%#+.]|-(upper|cowboy|full|free)$/.test(value) ? roleOf(value, seats) || value : value;
+    };
+    const rawWho = String(payload.who ?? '').trim();
+    const cast = kind === 'group' ? (castIn.length ? castIn : rawWho ? rawWho.split('+') : []).map(subject) : [];
+    const who: string = kind === 'portrait' ? subject(rawWho) : cast.join('+');
     if (kind === 'portrait' && !isPortraitSubject(who, seats)) throw Error('人像得选一个人');
-    const cast = kind === 'group' && who ? who.split('+') : [];
     if (cast.some(name => !isPortraitSubject(name, seats))) throw Error('多人镜头里有不认识的人');
     // 构图也要能区分：同一个人的半身和全身是两张不同的图，不能互相覆盖、不能互相命中缓存。
     const frame: string = kind === 'portrait' && Object.hasOwn(FRAMES, payload.frame) ? String(payload.frame) : 'upper';
@@ -988,7 +998,7 @@ export async function apply(ctx: any) {
     if (raw && /^[a-z][a-z0-9_]{2,23}$/.test(raw)) return raw;
     return configuredWorldId(readGameConfig());
   }
-  function backgroundFile(room: string, world = 'village') {
+  function backgroundFile(room: string, world: string) {
     if (!Object.hasOwn(packOf(world).rooms, room)) throw Error('房间不对');
     return new URL('./worlds/' + world + '/scenes/' + room + '.png', dir);
   }
@@ -1096,7 +1106,7 @@ export async function apply(ctx: any) {
     return true;
   }
 
-  async function runArt(shot: Shot, payload: any, cache: URL | undefined, job: Job, artIn: ArtSettings, worldArt: WorldArt) {
+  async function runArt(shot: Shot, payload: any, cache: URL | undefined, job: Job, artIn: ArtSettings, worldArt: WorldArt, roomFile?: URL) {
     if (await reuse(shot, payload.artKey, cache, job)) return;
     const { m, kind, who } = shot;
     // 人像可以单走一条工作流（换模型/换后端），场景与多人仍用主工作流。
@@ -1104,7 +1114,9 @@ export async function apply(ctx: any) {
       ? { ...artIn, workflow: artIn.portraitWorkflow } : artIn;
     await saving;
     const visuals = await readVisuals(dir);
-    const artPrompt = payload.artPrompt ?? payload.prompt ?? '';
+    const rawPrompt = payload.artPrompt ?? payload.prompt ?? '';
+    const artPrompt = (kind === 'scene' || kind === 'closeup') && /[\u3400-\u9fff]/.test(rawPrompt)
+      ? await toEnglishPhrase(rawPrompt) : rawPrompt;
     // 没有本轮提示词时也能补房间底图。剧情重画只替换该轮，不能污染跨局底图。
     const background = kind === 'scene' && !String(artPrompt).trim();
     // 中文进不了 CLIP：自定义短语先翻成英文，翻不出来就报错，不静默出一张错图。
@@ -1120,7 +1132,7 @@ export async function apply(ctx: any) {
       prompt: tablePrompt(params, worldArt),
       referencePrompt: kind === 'portrait' ? tablePrompt({ ...params, reference: true }, worldArt) : undefined,
     });
-    if (background) await saveImage(backgroundFile(payload.room), bytes);
+    if (background && roomFile) await saveImage(roomFile, bytes);
     else if (kind === 'portrait' && cache) await saveImage(cache, bytes);
     await publish(shot, payload.artKey, bytes);
   }
@@ -1136,7 +1148,7 @@ export async function apply(ctx: any) {
       world = worldOf(match?.gameId === id && match.id === m ? match.state : undefined);
     }
     if (payload.room && shot.cast.some(name => {
-      if (roleOf(name)) return false;
+      if (roleOf(name, shot.seats)) return false;
       return world.npcs[name]?.room !== payload.room;
     })) throw Error('多人镜头只能选同屋的 NPC');
     const existing = jobs.get(key);
@@ -1150,11 +1162,18 @@ export async function apply(ctx: any) {
       if (!existing || result.state === 'done') result.state = await exists(file) ? 'done' : 'none';
       return { code: query ? 200 : 202, ...result, relPath, ...(!query && { url }) };
     }
-    const room = kind === 'scene' && payload.room != null ? backgroundFile(payload.room) : undefined;
+    let room: URL | undefined;
+    if (kind === 'scene' && payload.room != null) {
+      // 旧档可以保留已移除世界的画面资料，此时只用本局画册，不读写别的世界的底图。
+      if (!Object.hasOwn(world.worldArt.rooms, payload.room)) throw Error('房间不对');
+      if (listWorlds().some(w => w.id === world.worldId) && Object.hasOwn(packOf(world.worldId).rooms, payload.room)) {
+        room = backgroundFile(payload.room, world.worldId);
+      }
+    }
     const mood = kind === 'portrait' && faceMood(payload.mood, payload.custom);
     const faces = mood ? who + '-' + mood + (shot.frame !== 'upper' ? '-' + shot.frame : '') : '';
     const cache = mood ? new URL('faces/' + faces + '.png', file) : payload.force === true ? undefined : room;
-    if ((kind === 'closeup' || (kind === 'scene' && !room)) && !String(payload.artPrompt ?? payload.prompt ?? '').trim()) {
+    if ((kind === 'closeup' || (kind === 'scene' && payload.room == null)) && !String(payload.artPrompt ?? payload.prompt ?? '').trim()) {
       throw Error('这一轮裁判没给画面提示词，再走一步试试。');
     }
 
@@ -1164,7 +1183,7 @@ export async function apply(ctx: any) {
       else {
         // 入队时固定后端，等待本机显卡期间切换设置不能把本地任务转发到云端。
         const art = await readArtSettings();
-        enqueue(() => runArt(shot, payload, cache, job, art, world.worldArt)).then(() => finish(job), error => finish(job, error));
+        enqueue(() => runArt(shot, payload, cache, job, art, world.worldArt, room)).then(() => finish(job), error => finish(job, error));
       }
     } catch (error) {
       finish(job, error);
@@ -1454,7 +1473,8 @@ export async function apply(ctx: any) {
   ctx.web.page(base + 'art.png', async (req: any, res: any) => {
     try {
       const query = new URL(String(req.url ?? ''), 'http://127.0.0.1').searchParams;
-      const { file } = shotOf(Object.fromEntries(query));
+      const params = Object.fromEntries(query);
+      const { file } = shotOf(params, await seatsFor(String(params.m ?? params.matchId ?? '').trim()));
       const buf = await readFile(file, { signal });
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'no-cache');

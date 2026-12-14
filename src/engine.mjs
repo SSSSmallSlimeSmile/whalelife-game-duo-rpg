@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom, playerSeeds, opening, scenarioOf } from './world.mjs';
 import { recall, indexMemories } from './recall.mjs';
-import { defaultWorld, defaultWorldId, loadWorld } from './worlds.mjs';
+import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
 import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf } from './gm.mjs';
 
@@ -625,6 +625,7 @@ function applyGmNote(state, body) {
       if (!player || !Number.isFinite(delta)) throw Error('写法：血 <名字> +5（负数就是掉血）');
       const before = player.hp;
       player.hp = Math.max(0, Math.min(player.maxHp, player.hp + delta));
+      player.combatFlags.downed = isDown(player);
       return ok(player.name + ' HP ' + before + ' → ' + player.hp);
     }
     case '金': {
@@ -811,6 +812,11 @@ function playerStats(player) {
   return { ...defaults, ...player.stats };
 }
 
+// 旧档和手记都可能留下与血量不一致的标志。读取时以 HP 为准，不改原快照。
+function isDown(player) {
+  return player?.hp == null ? player?.combatFlags?.downed === true : player.hp <= 0;
+}
+
 function copyForAction(previous) {
   const state = structuredClone(previous);
   worldOf(state);
@@ -820,7 +826,7 @@ function copyForAction(previous) {
   state.nextMobSeq ??= 1;
   for (const p of state.players) {
     p.titles ??= [];
-    p.combatFlags = { downed: false, defending: false, guarding: null, exposed: false, ...(p.combatFlags ?? {}) };
+    p.combatFlags = { defending: false, guarding: null, exposed: false, ...p.combatFlags, downed: isDown(p) };
     const stats = playerStats(p);
     if (state.gmChanges && Object.keys(stats).some(key => !Object.hasOwn(p.stats ?? {}, key))) {
       state.gmChanges.push(p.name + ' 属性补全 ' + JSON.stringify(stats));
@@ -948,6 +954,9 @@ async function resumeTable(lobby, draft, key) {
     throw Error('这份存档位读不了');
   }
   const state = structuredClone(rec.state);
+  if (state.worldId && !listWorlds().some(w => w.id === state.worldId)) {
+    throw Error('这个存档位的世界包已删除，装回原世界包才能继续。');
+  }
   if (key !== 'begin-' + String(state.scenario ?? '')) throw Error('存档位和选的剧本对不上');
   state.schema = schema;
   state.phase = 'table';
@@ -1107,6 +1116,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
   if (!state.combat || !(state.combat.mobs ?? []).some(m => m.hp > 0)) { state.combat = null; return log; }
   for (const p of state.players) {
     p.combatFlags ??= {};
+    p.combatFlags.downed = isDown(p);
     p.combatFlags.defending = false;
     p.combatFlags.guarding = null;
     p.combatFlags.exposed = false;
@@ -1239,10 +1249,10 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     log.push('【受击】' + mob.name + ' 的' + (attack.label ?? '攻击') + (crit ? '（暴击）' : '') + '命中 ' + target.name + '：伤 ' + dmg + '（HP ' + target.hp + '/' + target.maxHp + '）');
     if (target.hp === 0 && !target.combatFlags.downed) {
       target.combatFlags.downed = true;
-      log.push('【倒地】' + target.name + ' 撑不住倒下了，要靠同伴拉一把');
+      log.push('【倒地】' + target.name + ' 撑不住倒下了' + (state.players.length > 1 ? '，要靠同伴拉一把' : ''));
     }
   }
-  if (state.players.every(p => p.combatFlags?.downed)) log.push('【全军覆没】两个人都倒下了，得靠外人或时间');
+  if (state.players.every(p => p.combatFlags?.downed)) log.push('【全军覆没】' + (state.players.length > 1 ? '两个人都倒下了' : '你倒下了') + '，得靠外人或时间');
   return log;
 }
 
@@ -1253,7 +1263,7 @@ function combatOnlyActions(state, player) {
     { id: 'gmnote', label: '写一条 GM 手记', payload: { type: 'text', required: true, label: '手记' } },
     { id: 'finish', label: '就此收手（结束这一局）', payload: { type: 'text', label: '收局方式（要判定就填 verdict）' } },
   ];
-  if (player.combatFlags?.downed) {
+  if (isDown(player)) {
     return [{ id: 'free', label: '撑起来喊一声', payload: { type: 'text', label: '想做的事' } }, ...tail.slice(1)];
   }
   const list = [];
@@ -1261,12 +1271,12 @@ function combatOnlyActions(state, player) {
     if (mob.hp > 0) list.push({ id: 'combat-attack-' + mob.uid, label: '对' + mob.name + '动手（HP ' + mob.hp + '/' + mob.maxHp + '，AC ' + mob.ac + '）' });
   }
   const mate = state.players.find((p, seat) => seat !== state.current);
-  if (mate && !mate.combatFlags?.downed) {
+  if (mate && !isDown(mate)) {
     list.push({ id: 'combat-feint', label: '佯攻，给同伴造一次优势' });
     list.push({ id: 'combat-guard', label: '挡在同伴身前' });
   }
   list.push({ id: 'combat-defend', label: '摆防御，稳住这一轮' });
-  if (mate?.combatFlags?.downed) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
+  if (isDown(mate)) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
   list.push({ id: 'combat-flee', label: '脱身逃走' });
   for (const item of list) item.payload = { type: 'text', label: '补充一句（可省）' };
   return [...list, ...tail];
@@ -1276,7 +1286,7 @@ export function legalActions(state) {
   const player = state.players[state.current];
   const table = roomsOf(state);
   const room = table[player.room];
-  if (state.combat?.mobs?.some(m => m.hp > 0) || player.combatFlags?.downed) return combatOnlyActions(state, player);
+  if (state.combat?.mobs?.some(m => m.hp > 0) || isDown(player)) return combatOnlyActions(state, player);
   const list = [
     { id: 'look', label: '察看四周' },
     { id: 'search', label: '仔细搜查这里' },
@@ -1575,6 +1585,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     if (!player || !Number.isFinite(delta)) continue;
     const before = player.hp;
     player.hp = Math.max(0, Math.min(player.maxHp, player.hp + delta));
+    player.combatFlags.downed = isDown(player);
     log.push(`${player.name} HP ${before} → ${player.hp}`);
   }
   for (const entry of gm.titles ?? []) {
@@ -1738,6 +1749,10 @@ function teamSummary(state, highlight = '') {
 
 async function finishGame(state, events, gm = {}) {
   state.finished = true;
+  state.combat = null;
+  for (const p of state.players) {
+    Object.assign(p.combatFlags, { defending: false, guarding: null, exposed: false, escaped: false });
+  }
   state.assist = null;
   state.readyToEnd = false;
   state.readyReason = '';
@@ -2039,7 +2054,7 @@ export function view(state) {
     status: (p.status ?? []).map(item => ({ ...item })),
     gold: p.gold,
     spot: p.spot ?? null,
-    combatFlags: { downed: p.combatFlags?.downed === true, defending: p.combatFlags?.defending === true },
+    combatFlags: { downed: isDown(p), defending: p.combatFlags?.defending === true },
   }));
   return {
     board: {

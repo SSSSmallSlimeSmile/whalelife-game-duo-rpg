@@ -1106,7 +1106,7 @@ function openSettings() {
     snapBtn.disabled = true;
     snapStatus.textContent = '正在抄这一份…';
     try {
-      const out = await postGame('saves/snapshot', { label: snapName.value.trim() });
+      const out = await postGame('saves/snapshot', { matchId: latest?.match?.id, label: snapName.value.trim() });
       snapStatus.textContent = '存好了：' + (out.label || '') + '。门厅「存档 → 存档位」里能读到。';
       snapName.value = '';
     } catch (error) {
@@ -1537,7 +1537,7 @@ function actLogPanel(match) {
     const time = clockOf(event.at);
     if (time) line.append(el('span', 'wd-actlog-time', time));
     if (event.automatic === 'plan') line.append(el('span', 'wd-actlog-tag', '按计划'));
-    line.append(document.createTextNode(event.text ?? ''));
+    appendActionText(line, event.text);
     box.append(line);
   }
   return box;
@@ -1549,12 +1549,16 @@ function tlLine(event) {
   const time = clockOf(event.at);
   if (time) line.append(el('span', 'wd-tl-time', time));
   if (event.automatic === 'plan') line.append(el('span', 'wd-tl-tag', '按计划'));
-  const parts = String(event.text ?? '').split(/\r?\n|\s+(?=【)/).map(s => s.trim()).filter(Boolean);
+  appendActionText(line, event.text);
+  return line;
+}
+
+function appendActionText(line, text) {
+  const parts = displayText(text).split(/\r?\n|(?=【[^】\n]+】)/).map(s => s.trim()).filter(Boolean);
   parts.forEach((part, i) => {
     if (!i) line.append(document.createTextNode(part));
     else line.append(el('div', 'wd-tl-sub', part));
   });
-  return line;
 }
 
 function groupEvents(match) {
@@ -2334,10 +2338,9 @@ function artBox(scene, view, match) {
   const castNow = () => castSels.slice(0, CAST_SIZE[party.value] ?? 2)
     .map(sel => sel.value).filter(Boolean);
   party.addEventListener('change', () => { fillCast(false); paint(); });
-  const shotKey = shot => shot.round + ':' + shot.kind + ':' + (shot.who || '')
-    + (shot.frame && shot.frame !== 'upper' ? ':' + shot.frame : '')
-    + (shot.party && shot.party !== 'two' ? ':p' + shot.party : '')
-    + (shot.cast?.length ? ':c' + shot.cast.join('+') : '');
+  const shotKey = shot => shot.round + ':' + shot.kind + ':' + (shot.kind === 'group'
+    ? (shot.party || 'two') + ':' + (shot.who || '')
+    : (shot.who || '') + (shot.frame && shot.frame !== 'upper' ? ':' + shot.frame : ''));
   const photoUrl = shot => BASE + 'art.png?' + new URLSearchParams({
     m, r: String(shot.round), kind: shot.kind, who: shot.who || '',
     ...(shot.frame && shot.frame !== 'upper' ? { frame: shot.frame } : {}),
@@ -2491,8 +2494,9 @@ function artBox(scene, view, match) {
   }
 
   async function run(input, query = false) {
-    const shot = input.kind === 'portrait' ? { ...input, frame: shotFrame() }
-      : input.kind === 'group' ? { ...input, party: party.value, cast: castNow(), who: castNow().join('+') }
+    // 轮询沿用提交时的构图和名单，不重新读取已切换的下拉框。
+    const shot = input.kind === 'portrait' ? { ...input, frame: input.frame ?? shotFrame() }
+      : input.kind === 'group' && !input.party ? { ...input, party: party.value, cast: castNow(), who: castNow().join('+') }
       : input;
     const key = shotKey(shot);
     const seq = (requests.get(key) ?? 0) + 1;
@@ -2510,7 +2514,7 @@ function artBox(scene, view, match) {
           ? { prompt: S.scene.artPrompt ?? '' }
           : mood.value === MOOD_CUSTOM
             ? { mood: 'smile', custom: custom.value.trim(), noOutfit: noOutfitBox.checked }
-            : { mood: mood.value, ...(shot.kind === 'portrait' ? { frame: frame.value } : {}) }),
+            : { mood: mood.value, ...(shot.kind === 'portrait' ? { frame: shot.frame } : {}) }),
       });
       if (requests.get(key) !== seq) return;
       if (data.state === 'running') {
@@ -2711,7 +2715,7 @@ function speakLatest(match) {
   if (!rounds.length) return;
   const round = rounds[rounds.length - 1];
   const lines = (byRound.get(round) ?? [])
-    .map(event => String(event.text ?? ''))
+    .map(event => displayText(event.text))
     .filter(text => text.startsWith(seatNamesOf(match?.view ?? latest?.view).whale));
   if (!lines.length) return;
   const payload = lines.join('。');
@@ -2851,7 +2855,7 @@ async function resumeSnapshot(snap, status) {
   let desk = null, skipped = false;
   while (Date.now() - began < 90000) {
     if (!desk) {
-      const failed = await tableCommand({ op: 'start', gameId: GAME_ID, seating: { inviteWhale: true } })
+      const failed = await tableCommand({ op: 'start', gameId: GAME_ID, seating: { inviteWhale: snap.inviteWhale !== false } })
         .then(() => null, error => String(error?.message || error));
       if (!failed) {
         desk = (await tableCommand()).active;
@@ -3358,9 +3362,9 @@ async function openReplay(matchId) {
     for (const ev of (groups.get(round) || [])) {
       const row = el('p', 'wd-replay-ev' + (ev.kind === 'chat' ? ' is-chat' : ''));
       if (ev.kind === 'chat') {
-        row.append(el('b', '', (names[ev.seat] || '同桌') + '：'), document.createTextNode(ev.text));
+        row.append(el('b', '', (names[ev.seat] || '同桌') + '：'), document.createTextNode(displayText(ev.text)));
       } else {
-        row.append(document.createTextNode(ev.text));
+        row.append(document.createTextNode(displayText(ev.text)));
       }
       box.append(row);
     }
@@ -4261,6 +4265,8 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
     speakChat(match);
     watchLonelyChat(match);
     scanArtMarks(match);
+    // 共享桌在棋盘返回后同步重绘气泡，在浏览器绘制前再清一次。
+    queueMicrotask(scrubChatMarks);
   }
 }
 
@@ -4338,6 +4344,11 @@ function stripArtMark(text) {
     .trim();
 }
 
+function displayText(text) {
+  const value = String(text ?? '');
+  return ART_MARK_TEST.test(value) ? stripArtMark(value) || '……' : value;
+}
+
 function artMarkBodies(text) {
   const out = [];
   const re = /[〔【]\s*画\s*[：:]\s*([^〕】]+?)\s*[〕】]/g;
@@ -4403,10 +4414,23 @@ function parseArtMark(body, view) {
   const desc = [];
   for (const part of parts.slice(1)) {
     const subs = part.split(/[、,，+＋]/).map(s => s.trim()).filter(Boolean);
-    if (subs.length && subs.every(s => pool.has(s))) cast.push(...subs.map(s => pool.get(s)));
-    else desc.push(part);
+    if (subs.length && subs.every(s => pool.has(s))) {
+      cast.push(...subs.map(s => pool.get(s)));
+    } else if ((kind === 'portrait' || kind === 'group') && !cast.length) {
+      // 名字与描述紧挨时只认开头的已知名字，长名优先，余下的仍作描述。
+      let rest = part;
+      const names = [...pool.keys()].filter(Boolean).sort((a, b) => b.length - a.length);
+      while (cast.length < (kind === 'portrait' ? 1 : 3)) {
+        const name = names.find(n => rest.startsWith(n));
+        if (!name) break;
+        cast.push(pool.get(name));
+        rest = rest.slice(name.length).replace(/^[、,，+＋\s]+/, '');
+      }
+      if (rest) desc.push(rest);
+    } else desc.push(part);
   }
-  return { kind, cast, desc: desc.join('｜') };
+  const party = /三人/.test(head) ? 'three' : /双人|duo/i.test(head) ? 'two' : '';
+  return { kind, cast, desc: desc.join('｜'), party };
 }
 
 function artMarkLabel(mark) {
@@ -4433,7 +4457,7 @@ function artPayloadFor(mark, match, view) {
     else if (cast.length === 2) payload.party = 'two';
     else if (cast.length === 3) payload.party = 'three';
     else {
-      payload.party = 'all';
+      payload.party = mark.party || 'all';
       payload.cast = [];
     }
     if (cast.length) {
@@ -4564,7 +4588,11 @@ function scanArtMarks(match) {
   }
 }
 
-setInterval(() => { if (latest?.match) watchLonelyChat(latest.match); scanArtMarks(latest.match); }, 3000);
+setInterval(() => {
+  if (!latest?.match || latest.preview) return;
+  watchLonelyChat(latest.match);
+  scanArtMarks(latest.match);
+}, 3000);
 
 // 浮层开着时，棋盘重绘只更新它的内容，不动阅读位置
 export function refreshSheet() {
