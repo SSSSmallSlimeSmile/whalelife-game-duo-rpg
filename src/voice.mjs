@@ -50,8 +50,14 @@ async function scanPlugins(root) {
     scanRoot = (root instanceof URL ? fileURLToPath(root) : String(root)).replace(/[\\/]+$/, '') + '/';
     dirs = await readdir(root, { withFileTypes: true });
   } catch { return found; }
+  let disabled = [];
+  try {
+    const list = JSON.parse(await readFile(scanRoot + '../config/plugins.json', 'utf8'))?.disabled;
+    if (Array.isArray(list)) disabled = list.map(String);
+  } catch { /* 没有 plugins.json 就当没有停用列表 */ }
   for (const entry of dirs) {
     if (!entry.isDirectory()) continue;
+    if (disabled.includes(entry.name)) continue;
     let src = '';
     // root 可能是 file:// URL，也可能是普通路径；先归一成路径再拼。
     // 也别用 new URL(相对, root)：root 末尾没斜杠时会把最后一段当文件名，永远读不到。
@@ -75,7 +81,11 @@ function resolveKey(value) {
 
 function hostProvider(config, wanted) {
   const list = Array.isArray(config?.providers) ? config.providers : [];
-  return (wanted ? list.find(p => p?.id === wanted) : null) || list.find(p => p?.enabled !== false) || null;
+  if (wanted) {
+    const hit = list.find(p => p?.id === wanted);
+    return hit && hit.enabled !== false ? hit : null;
+  }
+  return list.find(p => p?.enabled !== false) || null;
 }
 
 // 宿主「模型服务」里 type=tts 的模型，一个一条嗓子。
@@ -87,13 +97,13 @@ function hostTtsModels(config) {
   for (const m of list) {
     if (m?.type !== 'tts' || m?.enabled === false) continue;
     const p = providers.get(m.provider);
-    if (!p?.base_url) continue;
+    if (!p?.base_url || p.enabled === false) continue;
     // protocol 不是 openai-compatible / gemini 的是本机插件（voice-gsv 这类），
     // 它们已经由 scanPlugins 扫到了；再当云端列一条、走 /tools/tts 只会失败。
     const protoRaw = String(p?.protocol || '');
     if (protoRaw && protoRaw !== 'openai-compatible' && !protoRaw.startsWith('gemini')) continue;
     // gemini 那家走原生 generateContent，其它一律当 OpenAI 风格的 /tools/tts。
-    const proto = String(m.provider || '').startsWith('gemini') ? 'gemini' : 'openai-tts';
+    const proto = protoRaw.startsWith('gemini') ? 'gemini' : 'openai-tts';
     out.push({
       id: 'cloud:' + m.id,
       name: '云端 · ' + (m.name || m.model || m.id),
@@ -164,20 +174,25 @@ export async function voiceProviders({ voiceFile, pluginsRoot, configFile }) {
   });
   // 宿主「使用配置 → 文字转语音」绑的那条优先当默认：绑的是本机插件就用那个插件 id
   // （protocol），绑的是云端就用 cloud:<模型 id>；都没绑才退回 voice.json 里那份。
+  const hostModels = Array.isArray(config?.models) ? config.models : [];
+  const hostProviders = Array.isArray(config?.providers) ? config.providers : [];
   let boundId = '';
   const bound = config?.model_bindings?.tts;
   if (typeof bound === 'string' && bound) {
-    const bm = (config.models ?? []).find(m => m?.id === bound && m?.type === 'tts');
+    const bm = hostModels.find(m => m?.id === bound && m?.type === 'tts' && m?.enabled !== false);
     if (bm) {
-      const bp = (config.providers ?? []).find(p => p?.id === bm.provider);
+      const bp = hostProviders.find(p => p?.id === bm.provider);
       const bproto = String(bp?.protocol || '');
-      boundId = (bproto && bproto !== 'openai-compatible' && !bproto.startsWith('gemini'))
-        ? bproto
-        : 'cloud:' + bm.id;
+      if (bp && bp.enabled !== false) {
+        boundId = (bproto && bproto !== 'openai-compatible' && !bproto.startsWith('gemini'))
+          ? bproto
+          : 'cloud:' + bm.id;
+      }
     }
   }
-  const def = providers.some(p => p.id === boundId) ? boundId
-    : providers.some(p => p.id === cfg.default) ? cfg.default
+  // 顺序：voice.json 里显式写的 default > 宿主「使用配置」绑定 > 第一个可用
+  const def = providers.some(p => p.id === cfg.default) ? cfg.default
+    : providers.some(p => p.id === boundId) ? boundId
     : (providers[0]?.id || '');
   return { default: def, providers };
 }
@@ -311,9 +326,9 @@ export async function voiceSay({ provider, text, voiceFile, pluginsRoot, configF
   if (body.length < VOICE_MIN_CHARS) throw Error('没有要念的文字');
   if (body.length > VOICE_MAX_CHARS) throw Error('一次最多念 ' + VOICE_MAX_CHARS + ' 字');
   const cfg = await readVoiceFile(voiceFile);
-  const { providers } = await voiceProviders({ voiceFile, pluginsRoot, configFile });
+  const { default: defaultId, providers } = await voiceProviders({ voiceFile, pluginsRoot, configFile });
   const pick = providers.find(p => p.id === provider)
-    || providers.find(p => p.id === cfg.default)
+    || providers.find(p => p.id === defaultId)
     || providers[0];
   if (!pick) throw Error('没有可用的嗓子');
   const conf = { ...pick };
