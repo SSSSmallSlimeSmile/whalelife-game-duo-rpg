@@ -32,7 +32,12 @@
         "a heavy circular airlock hatch at the far bulkhead beside open utility lockers and coiled umbilical hoses",
         "harsh white fluorescent strips overhead contrasting with a pulsing red warning light in the shadows"
       ],
-      "light": "cold overhead fluorescent strips and a slow red airlock warning pulse"
+      "light": "cold overhead fluorescent strips and a slow red airlock warning pulse",
+      "pos": [
+        480,
+        480
+      ],
+      "z": 0
     },
     "corridor": {
       "name": "主环连接廊",
@@ -67,7 +72,12 @@
         "a compact security duty desk with glowing amber monitors, bulkhead hatches, and recessed handholds along the walls",
         "cool blue Earthshine streaming through the viewport mixed with warm amber console glow"
       ],
-      "light": "blue Earthshine from viewports mixed with amber terminal glow"
+      "light": "blue Earthshine from viewports mixed with amber terminal glow",
+      "pos": [
+        730,
+        480
+      ],
+      "z": 0
     },
     "cargo_hold": {
       "name": "低重力货舱",
@@ -100,7 +110,12 @@
         "an unmarked silver cryogenic sleep pod resting in the corner with frost clinging to its small glass visor",
         "dim industrial spotlights casting long sharp shadows across grated metal deck plates"
       ],
-      "light": "dim overhead industrial spotlights with cool mist around the cryo pod"
+      "light": "dim overhead industrial spotlights with cool mist around the cryo pod",
+      "pos": [
+        980,
+        480
+      ],
+      "z": 0
     },
     "med_bay": {
       "name": "上层医务舱",
@@ -133,7 +148,12 @@
         "two narrow fold-out medical beds, a locked glass-front pharmacy cabinet, and a glowing vital signs monitor",
         "sterile pale-blue medical lighting illuminating stainless steel instruments on a tray"
       ],
-      "light": "sterile pale-blue overhead medical panels"
+      "light": "sterile pale-blue overhead medical panels",
+      "pos": [
+        730,
+        372
+      ],
+      "z": 1
     }
   }
 }

@@ -104,6 +104,22 @@ export function loadWorld(id, dir = worldDirectory(id)) {
         throw Error('房间出口无效：' + key + '.' + direction + ' → ' + target);
       }
     }
+    // 地图坐标、层和「还没探明方向的门」：都可选，缺了由引擎推。
+    if (room.pos !== undefined && (!Array.isArray(room.pos) || room.pos.length !== 2 || !room.pos.every(v => Number.isFinite(v)))) {
+      throw Error('房间坐标无效：' + key + '.pos（要 [x, y] 两个数字）');
+    }
+    if (room.z !== undefined && !Number.isInteger(room.z)) throw Error('房间层数无效：' + key + '.z（要整数）');
+    if (room.doors !== undefined) {
+      const doors = record(room.doors, key + '.doors');
+      const norm = {};
+      for (const [dir, value] of Object.entries(doors)) {
+        if (!directions.has(dir)) throw Error('未探明门的方向无效：' + key + '.' + dir);
+        if (room.exits[dir]) throw Error('同一方向不能既是出口又是门：' + key + '.' + dir);
+        const label = typeof value === 'string' ? value : (value?.label ?? '');
+        norm[dir] = { label: String(label).trim().slice(0, 12) || '一扇门' };
+      }
+      room.doors = norm;
+    }
     for (const spot of room.spots ?? []) {
       spot.name = spot.name.replace(/\{(\w+)\}/g, (_, ref) => {
         const person = Object.hasOwn(cast, ref) ? cast[ref] : seeds[ref];

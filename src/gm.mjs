@@ -253,6 +253,8 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 
 18. 战斗：状态里出现【战斗】时，那几只活着的怪都在那一栏。想让新怪扑上来就写 combat.spawnMobs（世界里的怪物 id 见表）；要让某只怪这一轮打谁，就在 combat.enemyActions 里写 {"mobUid":"…","target":"{{HUMAN}}","actionDesc":"扑向…"}——活着的怪每只都要有一条，漏了引擎会自己兜底。没有战斗时 combat 给 null。命中、伤害、扣血全由引擎掷骰算，你不要在 hp 里扣，也不要在 scene 里报剩余血量；rolls 只写战斗之外的探索判定。战斗时玩家交的是 combat- 开头的动作（攻击、佯攻、防御、挡刀、救援、脱身），照【系统记录】里的结果写谁挨了什么伤、谁把谁打倒了，别自己另编一套。怪全倒或都脱身了，写一句收束，combat 给 null。
 
+19. 没探明的门：房间资料里【没探明的门】那一栏列着哪几个方向有还没进去过的门。玩家这一轮交的是 door-<方向>，就是在推那扇门。推得开：用 newRooms 开一间屋（from 写这间屋的 id），或者用 links 连到一间已有屋子（[{"from":"这间屋","dir":"方向","to":"那间屋"}]，每轮最多一条，至少一头是玩家此刻所在的屋子）；门开了引擎会把推门的那位挪进去。推不开、是死路：别给 newRooms，在 scene 里写它纹丝不动、后面是什么声音或气味。别提前把门后是什么写到别处去。
+
 只输出一个 JSON 对象，不要代码块围栏，不要多余文字：
 {
   "scene": "这一轮的场面，中文",
@@ -280,7 +282,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 没有内容的字段给空数组或空对象。`;
 
 // 页面上改过的人格如果还是旧契约（只有 narrative），补一句契约提醒，别让裁判写回去。
-const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
+const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
 
 const directions = { north: '往北', south: '往南', east: '往东', west: '往西', up: '往上', down: '往下' };
 
@@ -292,10 +294,13 @@ export function buildWorldBlock({ rooms, npcs, roomId = 'tavern' }) {
   const spots = (here.spots ?? []).map(s =>
     [s.zone, s.name, s.dir, s.note].filter(Boolean).join('·'));
   const people = Object.values(npcs).filter(n => n.room === roomId).map(n => n.name + '：' + n.desc);
+  const doors = Object.entries(here.doors ?? {}).map(([dir, d]) =>
+    (directions[dir] ?? dir) + '：' + (d?.label ?? '一扇门') + '（还没探明。玩家交 door-' + dir + ' 就是在推它：推得开就给 newRooms 并把 from 写成 ' + roomId + '，推不开就别给）');
   return [
     '【当前房间】' + here.name + '（' + roomId + '）' + here.description,
     here.tags?.length && '环境：' + here.tags.join('、'),
     '出口：' + (exits.join('；') || '无'),
+    doors.length && '没探明的门：' + doors.join('；'),
     '分区：' + (spots.join('；') || '无'),
     '同屋的人：' + (people.join('；') || '无'),
   ].filter(Boolean).join('\n');
@@ -577,6 +582,7 @@ export function parseGm(text) {
     status: Array.isArray(obj.status) ? obj.status : [],
       flags: obj.flags && typeof obj.flags === 'object' ? obj.flags : {},
       newRooms: Array.isArray(obj.newRooms) ? obj.newRooms.slice(0, 6) : [],
+      links: Array.isArray(obj.links) ? obj.links.slice(0, 2) : [],
       layout: Array.isArray(obj.layout) ? obj.layout.slice(0, 6) : [],
       quests: Array.isArray(obj.quests) ? obj.quests.slice(0, 6) : [],
       readyToEnd: obj.readyToEnd === true,

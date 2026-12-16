@@ -88,6 +88,118 @@ export function recordArt(key, round, kind, who, file) {
   if (!list.some(item => item?.file === file)) list.push({ kind, who, file });
 }
 
+// ---------- 房间地图坐标 ----------
+// 世界包里 pos 是 [x, y]（像素），z 是层（0 地面，-1 地下，1 楼上）。
+// 老存档和 GM 新开的屋没有就按出口推：坐标在引擎里定，前端只照着画。
+const MAP_OFF = {
+  north: [0, -135], south: [0, 135], east: [250, 0], west: [-250, 0], up: [0, -108], down: [0, 108],
+};
+const ROOM_GAP_X = 200;
+const ROOM_GAP_Y = 96;
+
+function validRoomPos(pos) {
+  return Array.isArray(pos) && pos.length === 2 && pos.every(n => Number.isFinite(n));
+}
+
+// 同层里撞上（|dx|<200 且 |dy|<96）就算挤在一起。
+function roomFreeAt(table, id, pos, z) {
+  for (const [other, room] of Object.entries(table)) {
+    if (other === id || !validRoomPos(room?.pos)) continue;
+    if ((Number.isInteger(room.z) ? room.z : 0) !== z) continue;
+    if (Math.abs(room.pos[0] - pos[0]) < ROOM_GAP_X && Math.abs(room.pos[1] - pos[1]) < ROOM_GAP_Y) return false;
+  }
+  return true;
+}
+
+// 撞了先沿原方向往外延伸，再绕四边找空位，最后才继续外推。
+function placeRoom(table, id, cand, z, step) {
+  if (roomFreeAt(table, id, cand, z)) return [cand[0], cand[1]];
+  for (let k = 1; k <= 4; k += 1) {
+    const p = [cand[0] + step[0] * k, cand[1] + step[1] * k];
+    if (roomFreeAt(table, id, p, z)) return p;
+  }
+  for (const dir of ['north', 'south', 'east', 'west']) {
+    const p = [cand[0] + MAP_OFF[dir][0], cand[1] + MAP_OFF[dir][1]];
+    if (roomFreeAt(table, id, p, z)) return p;
+  }
+  for (let k = 5; k <= 10; k += 1) {
+    const p = [cand[0] + step[0] * k, cand[1] + step[1] * k];
+    if (roomFreeAt(table, id, p, z)) return p;
+  }
+  return [cand[0], cand[1]];
+}
+
+// 没有 z 的按上下出口推（up 去的那间在上一层）；有环也不怕，推不出来的算 0 层。
+function ensureRoomZ(rooms) {
+  const ids = Object.keys(rooms);
+  const known = {};
+  for (const id of ids) if (Number.isInteger(rooms[id]?.z)) known[id] = rooms[id].z;
+  const edges = {};
+  for (const id of ids) {
+    for (const [dir, to] of Object.entries(rooms[id]?.exits ?? {})) {
+      if (!rooms[to] || to === id) continue;
+      const d = dir === 'up' ? 1 : dir === 'down' ? -1 : 0;
+      (edges[id] ??= []).push([to, d]);
+      (edges[to] ??= []).push([id, -d]);
+    }
+  }
+  const spread = seeds => {
+    const queue = [...seeds];
+    while (queue.length) {
+      const id = queue.shift();
+      for (const [to, d] of edges[id] ?? []) {
+        if (Object.hasOwn(known, to)) continue;
+        known[to] = known[id] + d;
+        queue.push(to);
+      }
+    }
+  };
+  spread(Object.keys(known));
+  for (const id of ids) {
+    if (Object.hasOwn(known, id)) continue;
+    known[id] = 0;
+    spread([id]);
+  }
+  for (const id of ids) if (!Number.isInteger(rooms[id].z)) rooms[id].z = known[id];
+}
+
+// 没有 pos 的：先照世界包同一间屋的坐标；再按出口从邻居推（多轮，链式新屋也排得上）。
+function ensureRoomPos(rooms, worldId) {
+  const missing = () => Object.entries(rooms).filter(([, r]) => !validRoomPos(r?.pos));
+  if (!missing().length) return;
+  let tpl = null;
+  try { tpl = loadWorld(worldId || defaultWorldId()).rooms; } catch { tpl = null; }
+  for (const [id, room] of missing()) {
+    const p = tpl?.[id]?.pos;
+    if (validRoomPos(p)) room.pos = [p[0], p[1]];
+  }
+  let guard = 0;
+  while (missing().length && guard < 24) {
+    guard += 1;
+    let progressed = false;
+    for (const [id, room] of missing()) {
+      const hit = Object.entries(room.exits ?? {}).find(([dir, to]) => rooms[to] && validRoomPos(rooms[to].pos) && MAP_OFF[dir]);
+      if (!hit) continue;
+      const [dir, to] = hit;
+      const off = MAP_OFF[dir];
+      const nb = rooms[to];
+      const z = Number.isInteger(room.z) ? room.z : 0;
+      const cand = [nb.pos[0] - off[0], nb.pos[1] - off[1]];
+      room.pos = placeRoom(rooms, id, cand, z, [-off[0], -off[1]]);
+      progressed = true;
+    }
+    if (!progressed) break;
+  }
+  for (const [id, room] of missing()) {
+    room.pos = placeRoom(rooms, id, [480, 330], Number.isInteger(room.z) ? room.z : 0, [0, 135]);
+  }
+}
+
+function ensureRoomLayout(state) {
+  ensureRoomZ(state.rooms);
+  ensureRoomPos(state.rooms, state.worldId);
+}
+
 // 本局的房间表：开局从世界数据复制一份，之后 GM 造的房间也合并进这里。
 // 存档里带着它，规则、地图、移动校验读的都是同一份，不会两套账。
 function roomsOf(state) {
@@ -100,6 +212,7 @@ function roomsOf(state) {
     for (const spot of room.spots) spot.zone ||= guessZone(spot.name);
     ensureXY(room.spots);
   }
+  ensureRoomLayout(state);
   return state.rooms;
 }
 
@@ -448,6 +561,8 @@ function mergeRooms(state, incoming) {
       tags: Array.isArray(raw?.tags) ? raw.tags.filter(t => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 12)) : [],
       exits,
       spots: normSpots(raw?.spots),
+      ...(validRoomPos(raw?.pos) ? { pos: [raw.pos[0], raw.pos[1]] } : {}),
+      ...(Number.isInteger(raw?.z) ? { z: raw.z } : {}),
       gm: true,
     };
     notes.push('新地方：' + name);
@@ -469,13 +584,136 @@ function mergeRooms(state, incoming) {
       table[id].exits[BACK_DIR[free]] = from;
     } else {
       const free = backDir || DIRECTIONS.find(dir => !source.exits[dir]);
-      if (free) source.exits[free] = id;
+      if (free) {
+        source.exits[free] = id;
+        // 新屋那边也得留一条通回 from 的口，不然走进来出不去。
+        if (!Object.values(table[id].exits).includes(from)) table[id].exits[BACK_DIR[free]] ??= from;
+      }
     }
   }
+  // 反向边补齐：新屋列了出口指向旧屋，旧屋那一侧也得能走回来（以前只补了 from 那一头）。
+  for (const raw of list) {
+    const id = raw.id;
+    const room = table[id];
+    for (const [dir, target] of Object.entries({ ...room.exits })) {
+      if (target === id || !Object.hasOwn(table, target)) continue;
+      const tgt = table[target];
+      if (Object.values(tgt.exits).includes(id)) continue;
+      const back = BACK_DIR[dir];
+      if (!tgt.exits[back]) { tgt.exits[back] = id; continue; }
+      const free = DIRECTIONS.find(d => !tgt.exits[d]);
+      if (!free) continue;
+      tgt.exits[free] = id;
+      if (!Object.values(room.exits).includes(target)) room.exits[BACK_DIR[free]] ??= target;
+    }
+  }
+  // 层和坐标：作者给了就用，没给就按出口和来处推。
+  settleNewRooms(table, list);
   return notes;
 }
 
+// 新屋的 z 和 pos：多轮传播，链式新屋（A→B→C）不会因为顺序掉队。
+function settleNewRooms(table, list) {
+  for (let pass = 0; pass < 6; pass += 1) {
+    let pending = false;
+    for (const raw of list) {
+      const id = raw.id;
+      const room = table[id];
+      const anchors = Object.entries(room.exits ?? {})
+        .map(([dir, to]) => ({ dir, to, nb: table[to] }))
+        .filter(a => a.to !== id && a.nb && (Number.isInteger(a.nb.z) || validRoomPos(a.nb.pos)));
+      const fromId = raw.from && raw.from !== id && table[raw.from] ? raw.from : null;
+      if (!Number.isInteger(room.z)) {
+        const hit = anchors.find(a => (a.dir === 'up' || a.dir === 'down') && Number.isInteger(a.nb.z));
+        if (hit) room.z = hit.nb.z + (hit.dir === 'up' ? -1 : 1);
+        else if (fromId && Number.isInteger(table[fromId].z)) room.z = table[fromId].z;
+      }
+      if (!validRoomPos(room.pos)) {
+        const hit = anchors.find(a => validRoomPos(a.nb.pos) && MAP_OFF[a.dir]);
+        if (hit) {
+          const off = MAP_OFF[hit.dir];
+          const cand = [hit.nb.pos[0] - off[0], hit.nb.pos[1] - off[1]];
+          room.pos = placeRoom(table, id, cand, Number.isInteger(room.z) ? room.z : 0, [-off[0], -off[1]]);
+        } else if (fromId && validRoomPos(table[fromId].pos)) {
+          const nb = table[fromId].pos;
+          room.pos = placeRoom(table, id, [nb[0], nb[1] + 135], Number.isInteger(room.z) ? room.z : 0, [0, 135]);
+        }
+      }
+      if (!Number.isInteger(room.z) || !validRoomPos(room.pos)) pending = true;
+    }
+    if (!pending) break;
+  }
+  for (const raw of list) {
+    const room = table[raw.id];
+    if (!Number.isInteger(room.z)) room.z = 0;
+    if (!validRoomPos(room.pos)) room.pos = placeRoom(table, raw.id, [480, 330], room.z, [0, 135]);
+  }
+}
+
+// 裁判的 links：把两间已有屋子打通（暗门、捷径）。每轮最多一条，至少一头得是这轮有人待着的屋。
+function applyLinks(state, incoming, acts, log) {
+  if (!Array.isArray(incoming) || !incoming.length) return;
+  const table = roomsOf(state);
+  const actorRooms = new Set((acts ?? []).map(item => state.players[item.seat]?.room).filter(Boolean));
+  let used = 0;
+  for (const raw of incoming.slice(0, 3)) {
+    if (used >= 1) break;
+    const from = String(raw?.from ?? '').trim().toLowerCase();
+    const to = String(raw?.to ?? '').trim().toLowerCase();
+    if (!table[from] || !table[to] || from === to) continue;
+    if (!actorRooms.has(from) && !actorRooms.has(to)) continue;
+    if (Object.values(table[from].exits).includes(to)) continue;
+    let dir = String(raw?.dir ?? '').trim().toLowerCase();
+    if (!DIRECTIONS.includes(dir) || table[from].exits[dir] || table[from].doors?.[dir] || table[to].exits[BACK_DIR[dir]]) {
+      dir = DIRECTIONS.find(d => !table[from].exits[d] && !table[from].doors?.[d] && !table[to].exits[BACK_DIR[d]]) ?? '';
+    }
+    if (!dir) continue;
+    table[from].exits[dir] = to;
+    table[to].exits[BACK_DIR[dir]] = from;
+    used += 1;
+    log.push('【连通】' + table[from].name + '往' + (dirLabels[dir] ?? dir) + '打通了，通向 ' + table[to].name);
+  }
+}
+
+// 玩家交的 door-<方向> 是在推一扇没探明的门：裁判给了新房（或打通了路）门就开，只挪推门的那一位。
+function resolveDoors(state, acts, newIds, log) {
+  const table = roomsOf(state);
+  for (const item of acts ?? []) {
+    const id = String(item?.action ?? '');
+    if (!id.startsWith('door-')) continue;
+    const dir = id.slice('door-'.length);
+    const player = state.players[item.seat];
+    if (!player) continue;
+    const room = table[player.room];
+    const door = room?.doors?.[dir];
+    if (!door || !DIRECTIONS.includes(dir)) continue;
+    let target = Object.hasOwn(room.exits ?? {}, dir) ? room.exits[dir] : null;
+    if (!target && newIds?.length) {
+      target = newIds.find(nid => table[nid] && Object.values(table[nid].exits ?? {}).includes(player.room)) ?? null;
+    }
+    if (!target || !table[target] || target === player.room) {
+      log.push('【门】' + player.name + '推了推往' + (dirLabels[dir] ?? dir) + '的' + door.label + '，没开');
+      continue;
+    }
+    if (!room.exits) room.exits = {};
+    room.exits[dir] = target;
+    if (!table[target].exits[BACK_DIR[dir]]) table[target].exits[BACK_DIR[dir]] = player.room;
+    delete room.doors[dir];
+    if (!Object.keys(room.doors).length) delete room.doors;
+    player.room = target;
+    player.spot = entrySpot(state, target);
+    log.push('【开门】' + player.name + '推开了' + door.label + '，后面是' + table[target].name);
+  }
+}
+
 const dirLabels = { north: '北', south: '南', east: '东', west: '西', up: '上', down: '下' };
+const DIR_WORD = { 北: 'north', 南: 'south', 东: 'east', 西: 'west', 上: 'up', 下: 'down' };
+// 方向：英文六个词或「北/南/东/西/上/下」都认，认不出返回空串。
+function dirWord(word) {
+  const key = String(word ?? '').trim().toLowerCase();
+  if (DIRECTIONS.includes(key)) return key;
+  return DIR_WORD[key] ?? '';
+}
 
 const clockPhases = ['清晨', '上午', '正午', '下午', '黄昏', '入夜', '夜', '深夜'];
 
@@ -568,7 +806,8 @@ async function saveLegacy(state, gm, events) {
 export const GM_HELP =
   '写法：道具 <名字> 铁项圈 ／ 给 <名字> 铜铃｜纪念物｜能唤来旧友｜携带 ／ 拿走 <名字> 火把 ／ 血 <名字> +5 ／ 金 <名字> -3 ／ 线索 木马=托比亚斯削的 ／ ' +
   '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
-  'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
+  'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
+  '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。';
@@ -782,6 +1021,56 @@ function applyGmNote(state, body) {
       }]);
       if (!notes.length) throw Error('这间屋造不出来（id 不合规或已经存在）。');
       return { notes };
+    }
+    case '连通': {
+      // 写法：连通 酒馆 北 集市广场 ／ 连通 酒馆 集市广场（自己挑一个空方向）
+      const table = roomsOf(state);
+      const a = findRoom(state, rest[0]);
+      const maybeDir = dirWord(rest[1]);
+      const hasDir = Boolean(maybeDir);
+      const b = findRoom(state, hasDir ? rest.slice(2).join(' ') : rest.slice(1).join(' '));
+      if (!a || !b || a === b) throw Error('写法：连通 酒馆 北 集市广场（两间已有的屋子）');
+      if (Object.values(table[a].exits).includes(b)) throw Error(table[a].name + ' 和 ' + table[b].name + ' 本来就通着。');
+      let dir = hasDir ? maybeDir : '';
+      if (dir) {
+        if (table[a].exits[dir]) throw Error(table[a].name + ' 的「' + (dirLabels[dir] ?? dir) + '」那边已经有出口了。');
+        if (table[a].doors?.[dir]) throw Error(table[a].name + ' 的「' + (dirLabels[dir] ?? dir) + '」那边还有一扇没探明的门，先别硬打通。');
+        if (table[b].exits[BACK_DIR[dir]]) throw Error(table[b].name + ' 的反方向已经被占了。');
+      } else {
+        dir = DIRECTIONS.find(d => !table[a].exits[d] && !table[a].doors?.[d] && !table[b].exits[BACK_DIR[d]]) ?? '';
+        if (!dir) throw Error(table[a].name + ' 四面都有出口了，指定一个方向试试。');
+      }
+      table[a].exits[dir] = b;
+      table[b].exits[BACK_DIR[dir]] = a;
+      return ok('打通了：' + table[a].name + '往' + (dirLabels[dir] ?? dir) + ' → ' + table[b].name);
+    }
+    case '门': {
+      // 写法：门 酒馆 西 一扇小木门（没探明、还没进去过的门）
+      const room = findRoom(state, rest[0]);
+      const dir = dirWord(rest[1]);
+      if (!room || !DIRECTIONS.includes(dir)) throw Error('写法：门 酒馆 西 一扇小木门');
+      const table = roomsOf(state);
+      if (table[room].exits[dir]) throw Error(table[room].name + ' 的「' + (dirLabels[dir] ?? dir) + '」已经是出口了。');
+      if (table[room].doors?.[dir]) throw Error(table[room].name + ' 的「' + (dirLabels[dir] ?? dir) + '」已经有一扇门了。');
+      const label = rest.slice(2).join(' ').trim().slice(0, 12) || '一扇门';
+      table[room].doors = { ...(table[room].doors ?? {}), [dir]: { label } };
+      return ok(table[room].name + '往' + (dirLabels[dir] ?? dir) + '多了一扇门：' + label);
+    }
+    case '开门': {
+      // 写法：开门 酒馆 西 酒窖（把一扇门开成通往已有屋子的出口）
+      const room = findRoom(state, rest[0]);
+      const dir = dirWord(rest[1]);
+      const to = findRoom(state, rest.slice(2).join(' '));
+      if (!room || !DIRECTIONS.includes(dir) || !to || to === room) throw Error('写法：开门 酒馆 西 酒窖');
+      const table = roomsOf(state);
+      if (!table[room].doors?.[dir]) throw Error(table[room].name + '往' + (dirLabels[dir] ?? dir) + '没有一扇门。');
+      if (table[room].exits[dir]) throw Error(table[room].name + ' 的「' + (dirLabels[dir] ?? dir) + '」已经是出口了。');
+      const back = table[to].exits[BACK_DIR[dir]];
+      if (back && back !== room) throw Error(table[to].name + ' 的反方向已经被占了。');
+      table[room].exits[dir] = to;
+      table[to].exits[BACK_DIR[dir]] ??= room;
+      delete table[room].doors[dir];
+      return ok('门开了：' + table[room].name + '往' + (dirLabels[dir] ?? dir) + ' → ' + table[to].name);
     }
     case '遭遇': case '遭遇战': {
       const tplId = String(rest[0] ?? '').trim();
@@ -1295,6 +1584,9 @@ export function legalActions(state) {
   for (const [dir, to] of Object.entries(room.exits)) {
     list.push({ id: 'move-' + dir, label: `往${dirLabels[dir] ?? dir}走去${table[to]?.name ?? to}` });
   }
+  for (const [dir, door] of Object.entries(room.doors ?? {})) {
+    list.push({ id: 'door-' + dir, label: `推一推往${dirLabels[dir] ?? dir}的${door?.label ?? '门'}` });
+  }
   for (const [id, npc] of Object.entries(npcsOf(state))) {
     if (npc.room === player.room) {
       list.push({ id: 'talk-' + id, label: `跟${npc.name}搭话` });
@@ -1449,7 +1741,7 @@ function freezePrefix(state, sc) {
 function deadEndRoom(rooms, roomId) {
   const room = rooms?.[roomId];
   if (!room) return false;
-  return Object.values(room.exits ?? {}).length <= 1;
+  return Object.values(room.exits ?? {}).length + Object.keys(room.doors ?? {}).length <= 1;
 }
 
 function turnRuleKeys(state, roomId, room, acts) {
@@ -1991,8 +2283,11 @@ export async function act(previous, actionId, payload) {
     applyGmEffects(state, gm, detail, state.assist ?? null);
     resolveCombat(state, acts, gm.combat, detail);
     for (const t of detail) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
+    const roomIdsBefore = new Set(Object.keys(roomsOf(state)));
     detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
     detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
+    applyLinks(state, gm.links, acts, detail);
+    resolveDoors(state, acts, Object.keys(roomsOf(state)).filter(id => !roomIdsBefore.has(id)), detail);
     state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
     if (Array.isArray(state.gmSceneLog) && state.gmSceneLog.length) {
       state.narrative = [state.narrative, ...state.gmSceneLog.slice(-3)].filter(Boolean).join('\n\n');
@@ -2079,6 +2374,11 @@ export function view(state) {
           to,
           toName: row[to]?.name ?? to,
         })),
+        doors: Object.entries(room.doors ?? {}).map(([dir, door]) => ({
+          dir,
+          label: dirLabels[dir] ?? dir,
+          name: door?.label ?? '门',
+        })),
       },
       npcsHere: Object.entries(npcsOf(state)).filter(([, n]) => n.room === player.room)
         .map(([id, n]) => ({ id, name: n.name, desc: n.desc })),
@@ -2097,7 +2397,9 @@ export function view(state) {
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
       artKey: bindArt(state).artKey,
-      worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) } })),
+      worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) },
+        pos: validRoomPos(r.pos) ? [r.pos[0], r.pos[1]] : null, z: Number.isInteger(r.z) ? r.z : 0,
+        doors: Object.entries(r.doors ?? {}).map(([dir, d]) => ({ dir, name: d?.label ?? '门' })) })),
       rooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), spots: spotsHere(state, r, id) })),
       gmNotes: [...(state.gmNotes ?? [])].filter(t => !String(t).startsWith('写法：')).slice(-8),
       eventCards: [...(state.eventCards ?? [])].slice(-8),

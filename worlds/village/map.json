@@ -57,7 +57,12 @@
         "long bench tables crowd the room, clay mugs and bowls left across them, a stone hearth burning against the far wall, narrow shuttered windows",
         "firelight and lantern glow fall amber through the pipe smoke, hanging pots and stacked stools, the corners sinking into shadow"
       ],
-      "light": "warm candlelight and hearth glow, amber tones"
+      "light": "warm candlelight and hearth glow, amber tones",
+      "pos": [
+        480,
+        480
+      ],
+      "z": 0
     },
     "cellar": {
       "name": "酒窖",
@@ -89,7 +94,12 @@
         "oak barrels stacked along the wall in two rows, a thin film of dust over the lids, sacks and crates pushed into the far corner",
         "a single lantern hangs from a beam, its light not reaching the far end, cold damp air curling along the floor"
       ],
-      "light": "dim lantern light, deep shadows"
+      "light": "dim lantern light, deep shadows",
+      "pos": [
+        480,
+        585
+      ],
+      "z": -1
     },
     "street": {
       "name": "村中大街",
@@ -110,7 +120,12 @@
         "flagstones polished by generations of feet, wooden shutters, a rain barrel under the eaves, a timber gate visible far to the north",
         "overcast daylight, wet stone catching a pale sheen, smoke rising from chimneys, muted green and grey palette"
       ],
-      "light": "soft overcast daylight, damp cobblestones"
+      "light": "soft overcast daylight, damp cobblestones",
+      "pos": [
+        480,
+        330
+      ],
+      "z": 0
     },
     "market": {
       "name": "集市广场",
@@ -128,7 +143,12 @@
         "empty trestle tables standing in rows, trampled cabbage leaves and straw underfoot, crates and barrels stacked behind the stalls",
         "flat grey daylight, the square quiet and waiting, dust and loose straw drifting across the stones"
       ],
-      "light": "soft natural daylight"
+      "light": "soft natural daylight",
+      "pos": [
+        720,
+        330
+      ],
+      "z": 0
     },
     "blacksmith": {
       "name": "铁匠铺",
@@ -161,7 +181,12 @@
         "an anvil on a stump, tongs and hammers hung in rows, a water trough by the door, the stone floor wet and scattered with sparks",
         "red-orange forge light and drifting sparks, heavy heat haze, the far corners in deep shadow"
       ],
-      "light": "orange forge glow, drifting sparks, warm high contrast"
+      "light": "orange forge glow, drifting sparks, warm high contrast",
+      "pos": [
+        720,
+        200
+      ],
+      "z": 0
     },
     "temple": {
       "name": "谷神殿",
@@ -187,7 +212,12 @@
         "a carved effigy of the harvest goddess on the altar, a few wax candles, dry sheaves of wheat and a clay bowl of grain",
         "candle flames stuttering in the draught, cool light from the high window, shadows shifting along the wall"
       ],
-      "light": "cool light from high windows, soft haze"
+      "light": "cool light from high windows, soft haze",
+      "pos": [
+        240,
+        330
+      ],
+      "z": 0
     },
     "village_gate": {
       "name": "北门",
@@ -206,7 +236,12 @@
         "heavy cross-braced planks, iron hinges rusted, a muddy road running out through the gate toward dark woods",
         "overcast daylight, wind moving the treeline, the road vanishing into black pines"
       ],
-      "light": "soft natural daylight"
+      "light": "soft natural daylight",
+      "pos": [
+        480,
+        160
+      ],
+      "z": 0
     },
     "forest_path": {
       "name": "林间小路",
@@ -224,7 +259,12 @@
         "thick trunks close on both sides, roots across the trail, low branches drooping overhead, dead leaves underfoot",
         "scant forest light filtering through the canopy, green shade, mist between the trunks"
       ],
-      "light": "dappled forest light, green shade"
+      "light": "dappled forest light, green shade",
+      "pos": [
+        480,
+        45
+      ],
+      "z": 0
     }
   }
 }
