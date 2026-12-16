@@ -209,7 +209,7 @@ function roomsOf(state) {
   for (const room of Object.values(state.rooms)) {
     if (!room || !Object.hasOwn(room, 'spots')) continue;
     if (!Array.isArray(room.spots)) room.spots = [];
-    for (const spot of room.spots) spot.zone ||= guessZone(spot.name);
+    for (const spot of room.spots) { spot.name = fillSpotName(spot.name, state); spot.zone ||= guessZone(spot.name); }
     ensureXY(room.spots);
   }
   ensureRoomLayout(state);
@@ -257,6 +257,15 @@ function fillTokens(value, state) {
     const hit = resolve(String(kind).toLowerCase(), String(key).toLowerCase());
     return hit ?? all;
   });
+}
+
+// 分区名里的 {human} {whale} {pair} 换成本局玩家名：世界包加载时只留占位，开局后才知道谁坐这桌。
+function fillSpotName(name, state) {
+  const text = String(name ?? '');
+  if (!text || !text.includes('{')) return text;
+  const ps = state?.players ?? [];
+  const map = { human: ps[0]?.name ?? '', whale: ps[1]?.name ?? '', pair: ps.map(p => p.name).filter(Boolean).join('与') };
+  return text.replace(/\{(human|whale|pair)\}/g, (all, k) => map[k] || all);
 }
 
 function fillGmTokens(gm, state) {
@@ -2406,7 +2415,7 @@ export function view(state) {
   return {
     board: {
       worldId: state.worldId ?? '',
-      scenario: { id: sc.id, title: sc.title, hook: sc.hook, goals: sc.goals, unlimited: sc.id === 'unlimited' },
+      scenario: { id: sc.id, title: sc.title, hook: sc.hook, preface: sc.preface ?? '', goals: sc.goals, unlimited: sc.id === 'unlimited' },
       quests,
       questsAllClosed: quests.length > 0 && quests.every(q => ['done', 'failed'].includes(q.state)),
       readyToEnd: state.readyToEnd === true,

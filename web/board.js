@@ -1076,7 +1076,9 @@ function toggleMap() {
     });
     tabs.append(t);
   }
-  sheet.append(head, tabs, el('div', 'wd-map-floors'), el('div', 'wd-map-modebar'), el('div', 'wd-map-chart'));
+  const bar = el('div', 'wd-map-toolbar');
+  bar.append(tabs, el('div', 'wd-map-floors'), el('div', 'wd-map-modebar'));
+  sheet.append(head, bar, el('div', 'wd-map-chart'));
   makeDraggable(sheet, head, 'map');
   mask.append(sheet);
   mapDialog = mask;
@@ -2186,7 +2188,7 @@ function journalContent(scene, view) {
           det.append(ul);
           box.append(det);
         } else {
-          box.append(el('div', 'wd-phase-locked', '🔒 ' + g.name + ' · 尚未推进至此幕'));
+          box.append(el('div', 'wd-phase-locked', g.name + ' · 尚未推进至此幕'));
         }
       }
     }
@@ -4429,8 +4431,6 @@ function briefCard(scene, view) {
             for (const q of g.items) list.append(briefLi(q));
             blk.append(list);
             fold.append(blk);
-          } else {
-            fold.append(el('div', 'wd-phase-locked', '🔒 ' + g.name + '（推进当前调查后解锁）'));
           }
         }
       } else {
@@ -4443,6 +4443,22 @@ function briefCard(scene, view) {
     box.append(fold);
   }
   return box;
+}
+
+// 第 0 轮 · 前情提要：剧本自带的前因后果，开场先摆一遍，免得一进桌不知道自己在干嘛。
+function prefaceCard(scene, view) {
+  const text = String(scene.scenario?.preface ?? '').trim();
+  if (!text) return null;
+  const fold = document.createElement('details');
+  fold.className = 'wd-preface';
+  if (Number(view.round ?? 1) <= 1) fold.open = true;
+  const sum = document.createElement('summary');
+  sum.textContent = '第 0 轮 · 前情提要';
+  fold.append(sum);
+  const body = el('div', 'wd-preface-body');
+  paragraphs(body, text);
+  fold.append(body);
+  return fold;
 }
 
 export function renderBoard({ match, board, details, preview = false } = {}) {
@@ -4514,6 +4530,7 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
   const main = el('div', 'wd-main');
   const story = el('div', 'wd-story');
   if (!preview) story.append(briefCard(scene, view));
+  if (!preview) { const pf = prefaceCard(scene, view); if (pf) story.append(pf); }
   const sceneBox = el('div', 'wd-scene');
   paragraphs(sceneBox, scene.narrative ?? '（还没开场）');
   if (!preview) askBgRooms();

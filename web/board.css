@@ -1285,7 +1285,7 @@ html[data-game="duo-rpg"] .table-layout:has(> .wd-recent-art) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 6px 0 0;
+  margin: 0;
 }
 
 .wd-map-floor {
@@ -1404,7 +1404,7 @@ html[data-game="duo-rpg"] .table-layout:has(> .wd-recent-art) {
 }
 
 /* —— 地图弹窗：页签 + 地点布局 —— */
-.wd-map-tabs { display: flex; gap: .4rem; margin: 0 0 .55rem; }
+.wd-map-tabs { display: flex; gap: .4rem; margin: 0; flex-wrap: wrap; }
 .wd-map-tab {
   padding: .3rem .8rem; border-radius: 999px; cursor: pointer;
   border: 1px solid #d6cdb6; background: #fffdf6; color: #4a5a52;
@@ -1920,9 +1920,24 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 .wd-phase-det.is-active > summary { font-weight: 700; color: #7a6a3c; }
 .wd-phase-det.is-done > summary { color: #7d725e; }
 /* 地图显示开关 全览 / 精简 */
-.wd-map-modebar { display: flex; align-items: center; gap: .35rem; margin: -.2rem 0 .5rem; }
+.wd-map-modebar { display: flex; align-items: center; gap: .35rem; margin: 0; }
 .wd-map-modebar[hidden] { display: none; }
 .wd-map-mode-cap { font-size: 12px; color: #8a7c62; }
 .wd-map-mode { appearance: none; padding: 3px 12px; border-radius: 999px; border: 1px solid #d9d2be; background: #fffdf6; color: #526761; font: inherit; font-size: 13px; cursor: pointer; }
 .wd-map-mode.is-on { background: #294744; color: #fffdf6; border-color: #294744; }
 .map-door-cluster:hover rect, .map-branch-toggle:hover rect, .map-branch-pill:hover rect { stroke: #b98a3c; }
+
+/* 地图工具栏：页签在左，楼层与显示在右 */
+.wd-map-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .8rem; margin: 0 0 .55rem; }
+.wd-map-toolbar .wd-map-floors { margin-left: auto; }
+.wd-map-toolbar .wd-map-modebar { margin-left: auto; }
+.wd-map-floors[hidden] { display: none; }
+
+
+/* 第 0 轮 · 前情提要 */
+.wd-preface{border:1px solid #d9cfa9;background:#fbf6e8;border-radius:10px;padding:8px 12px;margin:0 0 12px}
+.wd-preface summary{cursor:pointer;font-size:13px;letter-spacing:.04em;color:#7a6a3c;outline:none}
+.wd-preface summary::before{content:'◇ ';color:#b8892c}
+.wd-preface-body{margin-top:6px;color:#4a4436;line-height:1.8;font-size:14px}
+.wd-preface-body p{margin:0 0 6px}
+.wd-preface-body p:last-child{margin-bottom:0}

@@ -120,8 +120,10 @@ export function loadWorld(id, dir = worldDirectory(id)) {
       }
       room.doors = norm;
     }
+    // 分区名里的 {human} {whale} {pair} 留到开局再换（那时才知道这桌玩家的名字）。
     for (const spot of room.spots ?? []) {
-      spot.name = spot.name.replace(/\{(\w+)\}/g, (_, ref) => {
+      spot.name = spot.name.replace(/\{(\w+)\}/g, (all, ref) => {
+        if (ref === 'human' || ref === 'whale' || ref === 'pair') return all;
         const person = Object.hasOwn(cast, ref) ? cast[ref] : seeds[ref];
         if (!person?.name) throw Error('分区名称引用了未知人物：' + ref);
         return person.name;
@@ -138,6 +140,7 @@ export function loadWorld(id, dir = worldDirectory(id)) {
       id: 'unlimited',
       title: '漫游 · ' + meta.title,
       hook: [summary, '这一局没有案子，也没有要赶的活。可以随便走、随便聊，看看这个地方长什么样。'].filter(Boolean).join('\n'),
+      preface: [summary, '这一局没有案子，也没有输赢。随便走走，看看这个地方长什么样。'].filter(Boolean).join(' '),
       details: '这一档不设收束，也不判成败。照着玩家走，别催，别自己造一个案子出来收尾，也别把「任务完成」这类话写进场面。',
       opening: '',
       startingRoom: '',

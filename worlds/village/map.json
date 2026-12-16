@@ -34,16 +34,10 @@
           "note": "离门最远"
         },
         {
-          "id": "room_xiaoyou",
-          "name": "二楼·{human}的房间",
-          "dir": "ne",
-          "note": "门牌上刻着旧货号，窗朝街"
-        },
-        {
-          "id": "room_kan",
-          "name": "二楼·{whale}的房间",
-          "dir": "nw",
-          "note": "桌上摊着书和纸，油灯常亮"
+          "id": "room_shared",
+          "name": "二楼·{pair}的卧房",
+          "dir": "n",
+          "note": "两张床并在一处，门闩一落就是两个人的地方；歇够了能回些气"
         },
         {
           "id": "room_marta",
