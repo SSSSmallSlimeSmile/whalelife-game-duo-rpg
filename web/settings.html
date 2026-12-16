@@ -175,6 +175,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       <label class="row"><span>念台词</span><input id="ttsLine" type="checkbox"> <span class="hint">同伴交完一步，把他的话念出来；不念场面，也不念你打的字</span></label>
       <label class="row"><span>念桌聊</span><input id="ttsChat" type="checkbox"> <span class="hint">本桌聊天里同伴自己说的那句也念</span></label>
       <label class="row"><span>谁来念</span><select id="ttsProvider"></select></label>
+      <label class="row"><span>语气</span><select id="ttsTone"></select> <span class="hint">只对本机带语气的嗓子有效（GSV 那套）；云端和浏览器没有这一维</span></label>
       <div class="hint" id="ttsNote">默认关着。同一句只念一遍，换一局也记得你选的哪条嗓子。</div>
       <div class="saves"><button id="ttsTry" type="button">试一句</button><span id="ttsState" class="hint"></span></div>
     </section>
@@ -185,6 +186,13 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       <label class="row"><span>最多</span><input id="sceneMax" type="number" min="80" max="2000" style="width:6.5em"> <span class="hint">超一点不砍也不提醒，这一段事说完就收住</span></label>
       <div class="hint" id="sceneLenHint">正在读…</div>
       <div class="saves"><button id="sceneLenSave">存正文长度</button></div>
+    </section>
+    <section class="sec" data-tab="exp">
+      <h2>行为尺度<span class="tag">下一回合生效</span></h2>
+      <p class="hint">管桌上那位同伴把这个世界当得多真：0 只当戏里人，不认桌外的话；3 全放开，你要什么就照做。</p>
+      <input id="behaviorRange" type="range" min="0" max="3" step="1" aria-label="行为尺度" style="width:100%">
+      <div class="hint"><b id="behaviorName"></b> <span id="behaviorBlurb"></span></div>
+      <div class="saves"><button id="behaviorSave" type="button">存这一档</button><span class="hint" id="behaviorState"></span></div>
     </section>
 
     <section class="sec" data-tab="gm">
@@ -973,13 +981,32 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
   const ttsLine = document.getElementById('ttsLine');
   const ttsChat = document.getElementById('ttsChat');
   const ttsPick = document.getElementById('ttsProvider');
+  const ttsTone = document.getElementById('ttsTone');
   const ttsNote = document.getElementById('ttsNote');
   const ttsState = document.getElementById('ttsState');
   ttsLine.checked = read('wd-tts') === '1';
   ttsChat.checked = read('wd-tts-chat') === '1';
   ttsLine.addEventListener('change', () => write('wd-tts', ttsLine.checked ? '1' : '0'));
   ttsChat.addEventListener('change', () => write('wd-tts-chat', ttsChat.checked ? '1' : '0'));
-  ttsPick.addEventListener('change', () => write('wd-tts-provider', ttsPick.value));
+  ttsPick.addEventListener('change', () => { write('wd-tts-provider', ttsPick.value); fillTones(); });
+  ttsTone.addEventListener('change', () => write('wd-tts-tone', ttsTone.value));
+
+  // 语气下拉：跟着选中的那条嗓子走。带语气的（本机 GSV 那套）才有可选值，其余只有「本色」。
+  let ttsProviders = [];
+  function fillTones() {
+    const item = ttsProviders.find(i => i.id === ttsPick.value);
+    const tones = Array.isArray(item?.tones) ? item.tones : [];
+    const base = String(item?.toneBase || '').trim();
+    const want = read('wd-tts-tone') || '';
+    ttsTone.innerHTML = '';
+    ttsTone.add(new Option(tones.length ? '本色（不带语气）' : '本色（这条嗓子没有语气）', ''));
+    if (tones.length && base) ttsTone.add(new Option('自动（由嗓子挑）', base + '@auto'));
+    for (const t of tones) ttsTone.add(new Option('语气 · ' + String(t).split('@').pop(), t));
+    ttsTone.disabled = !tones.length;
+    const ok = want === '' || tones.includes(want) || (!!base && want === base + '@auto');
+    ttsTone.value = ok ? want : '';
+    if (ttsTone.value !== want) write('wd-tts-tone', ttsTone.value);
+  }
 
   function browserSay(text) {
     try {
@@ -996,7 +1023,7 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
       if (provider === 'browser') { browserSay(line); return; }
       const res = await fetch(BASE + 'voice/say', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, text: line }),
+        body: JSON.stringify({ provider, text: line, voice: ttsTone.value || undefined }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.ok === false) throw Error(data?.error || ('HTTP ' + res.status));
@@ -1019,10 +1046,12 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
         if (item.status !== 'ready' && item.note) opt.textContent += '（' + item.note + '）';
         ttsPick.add(opt);
       }
+      ttsProviders = list;
       const saved = read('wd-tts-provider');
       const usable = list.filter(i => i.status === 'ready');
       const pick = usable.find(i => i.id === saved) || usable.find(i => i.id === data?.default) || usable[0];
       if (pick) { ttsPick.value = pick.id; write('wd-tts-provider', pick.id); }
+      fillTones();
       const note = usable.find(i => i.id === ttsPick.value)?.note;
       if (note) ttsNote.textContent = note;
     })
@@ -1069,6 +1098,54 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
       lenHint.textContent = '没存上：' + (error?.message || error);
     } finally {
       lenSave.disabled = false;
+    }
+  });
+
+  // —— 行为尺度 ——
+  const bRange = document.getElementById('behaviorRange');
+  const bName = document.getElementById('behaviorName');
+  const bBlurb = document.getElementById('behaviorBlurb');
+  const bState = document.getElementById('behaviorState');
+  let bLevels = [
+    { level: 0, name: '只当戏里人', blurb: '不知道有桌、有规则、有模型；你提到功能、测试、规则，就当没听懂，用戏里的话带过去。' },
+    { level: 1, name: '知而不说', blurb: '知道这是虚构跑团，但绝不主动提；你明说要跳出戏，才陪着聊。' },
+    { level: 2, name: '肯配合', blurb: '你提测试、功能、规则这类话，就跟着出戏答，也愿意照做，不找理由推。' },
+    { level: 3, name: '全放开', blurb: '你要什么就照做什么，不端角色，不拆台。' },
+  ];
+  function paintB(level) {
+    const hit = bLevels.find(i => i.level === level) || bLevels[1];
+    if (!hit) return;
+    bRange.value = String(hit.level);
+    bName.textContent = hit.name;
+    bBlurb.textContent = hit.blurb;
+  }
+  paintB(1);
+  bRange.addEventListener('input', () => {
+    const hit = bLevels.find(i => i.level === Number(bRange.value));
+    if (hit) { bName.textContent = hit.name; bBlurb.textContent = hit.blurb; }
+  });
+  fetch(BASE + 'settings/gm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(r => r.json())
+    .then(data => {
+      if (!data?.ok) throw Error(data?.error || '读不到');
+      if (Array.isArray(data.behaviorLevels) && data.behaviorLevels.length) bLevels = data.behaviorLevels;
+      paintB(Number(data.behavior));
+      bState.textContent = '现在是「' + (data.behaviorName || '知而不说') + '」。';
+    })
+    .catch(error => { bState.textContent = '读不到行为尺度：' + (error?.message || error); });
+  document.getElementById('behaviorSave').addEventListener('click', async () => {
+    bState.textContent = '保存中…';
+    try {
+      const res = await fetch(BASE + 'settings/gm', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ behavior: Number(bRange.value) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data?.ok) throw Error(data?.error || ('HTTP ' + res.status));
+      paintB(Number(data.behavior));
+      bState.textContent = '存好了：「' + (data.behaviorName || '') + '」，下一回合生效。';
+    } catch (error) {
+      bState.textContent = '没存上：' + (error?.message || error);
     }
   });
 

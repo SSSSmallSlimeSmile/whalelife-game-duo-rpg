@@ -2943,6 +2943,11 @@ function ttsProviderSet(id) {
   try { localStorage.setItem('wd-tts-provider', String(id || '')); } catch {}
 }
 
+// 语气：设定里选的那一档（「名字@语气」或「名字@auto」），空 = 本色。只有带语气的本机嗓子认这一项。
+function ttsTone() {
+  try { return localStorage.getItem('wd-tts-tone') || ''; } catch { return ''; }
+}
+
 // 浏览器自带语音：不经过插件，系统念。没这个能力就安静地算了。
 function speakBrowser(text) {
   try {
@@ -2968,7 +2973,7 @@ function speakLine(text) {
       const res = await fetch(BASE + 'voice/say', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: provider || undefined, text: line })
+        body: JSON.stringify({ provider: provider || undefined, text: line, voice: ttsTone() || undefined })
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.ok === false) return;

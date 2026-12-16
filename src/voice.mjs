@@ -63,7 +63,30 @@ async function scanPlugins(root) {
     // 也别用 new URL(相对, root)：root 末尾没斜杠时会把最后一段当文件名，永远读不到。
     try { src = await readFile(scanRoot + entry.name + '/index.ts', 'utf8'); } catch { continue; }
     const hit = src.match(/ctx\.web\.api\(\s*["'`]\/plugins\/([a-z0-9_-]+)\/say["'`]/);
-    if (hit) found.push({ id: hit[1], name: '本机插件 · ' + hit[1], kind: 'plugin', url: '/plugins/' + hit[1] + '/say' });
+    if (hit) {
+      const one = { id: hit[1], name: '本机插件 · ' + hit[1], kind: 'plugin', url: '/plugins/' + hit[1] + '/say' };
+      // 有的嗓子带「语气」：音色库在它自己的 data/config.json 里（voices 数组，name + tone）。
+      // 扫得到就顺带挂上语气列表；扫不到就算了——没这一维的嗓子照样能选。
+      try {
+        const vc = JSON.parse(await readFile(scanRoot + entry.name + '/data/config.json', 'utf8'));
+        if (Array.isArray(vc?.voices)) {
+          const tones = [];
+          const seen = new Set();
+          for (const v of vc.voices) {
+            const nm = String(v?.name || '').trim();
+            const tn = String(v?.tone || '').trim();
+            if (!nm || !tn) continue;
+            const key = nm + '@' + tn;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            tones.push(key);
+          }
+          const base = String(vc.voice_name || '').trim();
+          if (tones.length && base) { one.tones = tones; one.toneBase = base; }
+        }
+      } catch { /* 没有 data/config.json 或不是音色库：没有语气这一说 */ }
+      found.push(one);
+    }
   }
   return found;
 }
@@ -186,6 +209,11 @@ async function selectVoices({ voiceFile, pluginsRoot, configFile }) {
       // 念的时候还要靠这两个找供应商和音色，别在出口处丢掉。
       out.provider = p.provider || '';
       if (p.voice) out.voice = p.voice;
+    }
+    // 本机嗓子带语气的（比如 voice-gsv）：把可选语气挂出去，页面拿它填下拉。
+    if (p.kind === 'plugin' && Array.isArray(p.tones) && p.tones.length) {
+      out.tones = p.tones;
+      out.toneBase = p.toneBase || '';
     }
     return out;
   });
@@ -330,13 +358,14 @@ async function cloudSay({ conf, text, config, dir, base, signal }) {
   return { url: base + 'voice.wav?f=' + hash, bytes: out.buf.length, rate: out.rate || 0, ms: Date.now() - started };
 }
 
-async function pluginSay({ conf, text, hostPort, cookie, signal }) {
+async function pluginSay({ conf, text, hostPort, cookie, signal, voice }) {
   const path = conf.url || ('/plugins/' + conf.id + '/say');
   const url = 'http://127.0.0.1:' + hostPort + path;
+  // voice：调用方点名「名字@语气」（或 名字@auto）；空就不传，嗓子按自己的配置念。
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, ...(voice ? { voice } : {}) }),
     signal,
   });
   const data = await res.json().catch(() => null);
@@ -344,7 +373,7 @@ async function pluginSay({ conf, text, hostPort, cookie, signal }) {
   return { queued: data?.queued === true };
 }
 
-export async function voiceSay({ provider, text, voiceFile, pluginsRoot, configFile, dir, hostPort, base, cookie, signal }) {
+export async function voiceSay({ provider, text, voiceFile, pluginsRoot, configFile, dir, hostPort, base, cookie, signal, voice }) {
   const body = String(text ?? '').trim();
   if (body.length < VOICE_MIN_CHARS) throw Error('没有要念的文字');
   if (body.length > VOICE_MAX_CHARS) throw Error('一次最多念 ' + VOICE_MAX_CHARS + ' 字');
@@ -361,6 +390,6 @@ export async function voiceSay({ provider, text, voiceFile, pluginsRoot, configF
     const out = await cloudSay({ conf, text: body, config, dir, base, signal });
     return { provider: pick.id, kind: 'audio', ...out };
   }
-  const out = await pluginSay({ conf, text: body, hostPort, cookie, signal });
+  const out = await pluginSay({ conf, text: body, hostPort, cookie, signal, voice: typeof voice === 'string' ? voice.trim() : '' });
   return { provider: pick.id, kind: 'plugin', ms: Date.now() - started, queued: out.queued };
 }

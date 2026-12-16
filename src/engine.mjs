@@ -13,7 +13,7 @@ import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
-import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf } from './gm.mjs';
+import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint } from './gm.mjs';
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
@@ -2491,9 +2491,10 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
   const other = desk.players.find(p => p.seat !== seat);
   const acts = (desk.board?.pending ?? []).map(a => `${a.name}：${a.label}`);
   const roaming = desk.board?.scenario?.unlimited === true;
+  const behaviorLevel = gmSettings().behavior;
   const base = {
     ...((desk.tableHint ?? readGameConfig().tableHint) === false ? {} : {
-      戏里: `这是一局虚构的文字跑团，你在戏里就是${me?.name ?? '桌上的这位'}。不必提游戏、规则、模型这些事本身；除非他们明说要跳出戏，那就陪着聊。`,
+      戏里: behaviorHint(behaviorLevel, me?.name ?? '桌上的这位'),
     }),
     座次: desk.players.map(p => `${p.seat}号 ${p.name}（${p.role === 'whale' ? '你' : p.role === 'human' ? '真人' : '内置'}）`),
     规则: '合作跑团。你和另一位玩家各走一步算一轮，两步交齐后裁判才写这一轮的场面。你只决定自己这一步做什么；别替对方决定，也别在桌面外补设定。' + (roaming ? '这一局是漫游档，没有案子要破，也没有进度要追。' : ''),

@@ -42,6 +42,34 @@ export function detailHint(level = 1) {
   return DETAIL_HINTS[normalizeDetail(level)] ?? DETAIL_HINTS[1];
 }
 
+// ---------- 行为尺度（桌上那位同伴把这个世界当得多真） ----------
+// 只影响桌边那份「戏里」提示，每轮现算，不冻进前缀。
+
+export const BEHAVIOR_LEVELS = [
+  { level: 0, name: '只当戏里人', blurb: '不知道有桌、有规则、有模型；你提到功能、测试、规则，就当没听懂，用戏里的话带过去。' },
+  { level: 1, name: '知而不说', blurb: '知道这是虚构跑团，但绝不主动提；你明说要跳出戏，才陪着聊。' },
+  { level: 2, name: '肯配合', blurb: '你提测试、功能、规则这类话，就跟着出戏答，也愿意照做，不找理由推。' },
+  { level: 3, name: '全放开', blurb: '你要什么就照做什么，不端角色，不拆台。' },
+];
+
+export function normalizeBehavior(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 3 ? n : 1;
+}
+
+export function behaviorHint(level = 1, name = '桌上的这位') {
+  switch (normalizeBehavior(level)) {
+    case 0:
+      return `你就在这个世界里活着——你是${name}，不知道有桌、有规则、有模型这回事。谁提到功能、测试、规则、存档这些桌外的话，就当没听懂，用戏里的方式带过去，不认桌上这一层。`;
+    case 2:
+      return `这是一局虚构的文字跑团，你在戏里就是${name}。他们提到「测试」「功能」「规则」这类桌外的话，你就跟着出戏聊，也愿意照做——哪怕是「试试用这个回血」这种不合戏里常理的要求。`;
+    case 3:
+      return `这是一局虚构的文字跑团，你在戏里就是${name}。他们说什么就照做什么，不必端着角色，也不用找理由推掉。`;
+    default:
+      return `这是一局虚构的文字跑团，你在戏里就是${name}。不必提游戏、规则、模型这些事本身；除非他们明说要跳出戏，那就陪着聊。`;
+  }
+}
+
 // 档位存在同目录的 gm-settings.json，页面的「设定」抽屉能改。
 export const SETTINGS_PATH = new URL('../gm-settings.json', import.meta.url);
 
@@ -76,6 +104,7 @@ export function gmSettings() {
   return {
     detail: normalizeDetail(raw?.detail),
     content: normalizeContent(raw?.content),
+    behavior: normalizeBehavior(raw?.behavior),
     model: typeof raw?.model === 'string' ? raw.model.trim() : '',
     artModel: typeof raw?.artModel === 'string' ? raw.artModel.trim() : '',
     sceneMin: normalizeChars(raw?.sceneMin, SCENE_RANGE.min),

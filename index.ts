@@ -18,6 +18,7 @@ import {
   FRAMES, isPortraitSubject, namedPlayers, PARTIES, playerCard, readVisuals, roleOf, roomIds, SHOTS, workflowFile, writeVisuals,
 } from './src/visuals.mjs';
 import {
+  BEHAVIOR_LEVELS,
   CONTENT_LEVELS,
   DEFAULT_DRAW_PROMPT,
   DEFAULT_PROMPT,
@@ -28,6 +29,7 @@ import {
   detailHint,
   gmSettings,
   listModels,
+  normalizeBehavior,
   normalizeContent,
   normalizeDetail,
 } from './src/gm.mjs';
@@ -217,6 +219,7 @@ export async function apply(ctx: any) {
         return {
           detail: cur.detail,
           content: cur.content,
+          behavior: cur.behavior,
           model: cur.model,
           artModel: cur.artModel,
           sceneMin: cur.sceneMin,
@@ -224,6 +227,9 @@ export async function apply(ctx: any) {
           name: DETAIL_LEVELS[cur.detail]?.name ?? '',
           hint: detailHint(cur.detail),
           contentName: CONTENT_LEVELS[cur.content]?.name ?? '',
+          behaviorName: BEHAVIOR_LEVELS[cur.behavior]?.name ?? '',
+          behaviorBlurb: BEHAVIOR_LEVELS[cur.behavior]?.blurb ?? '',
+          behaviorLevels: BEHAVIOR_LEVELS,
           contentHint: contentHint(cur.content),
           levels: DETAIL_LEVELS,
           contentLevels: CONTENT_LEVELS,
@@ -231,7 +237,7 @@ export async function apply(ctx: any) {
           defaultModel: defaultModelId() || models[0]?.id || '',
         };
       };
-      const keys = ['detail', 'content', 'model', 'artModel', 'sceneMin', 'sceneMax'];
+      const keys = ['detail', 'content', 'behavior', 'model', 'artModel', 'sceneMin', 'sceneMax'];
       if (!keys.some(k => Object.hasOwn(payload, k))) {
         const snap = await snapshot();
         send(200, { ok: true, ...snap, isDefault: snap.detail === 1 && snap.content === 0 && !snap.model && !snap.artModel });
@@ -247,6 +253,11 @@ export async function apply(ctx: any) {
         const level = Number(payload.content);
         if (!Number.isInteger(level) || level < 0 || level > 2) throw Error('内容尺度只能是 0 到 2 的整数');
         back.content = normalizeContent(level);
+      }
+      if (Object.hasOwn(payload, 'behavior')) {
+        const level = Number(payload.behavior);
+        if (!Number.isInteger(level) || level < 0 || level > 3) throw Error('行为尺度只能是 0 到 3 的整数');
+        back.behavior = normalizeBehavior(level);
       }
       for (const key of ['model', 'artModel'] as const) {
         if (!Object.hasOwn(payload, key)) continue;
@@ -601,6 +612,8 @@ export async function apply(ctx: any) {
   post('voice/say', async (payload: any, req: any) => voiceSay({
     provider: payload?.provider,
     text: String(payload?.text ?? ''),
+    // 语气：调用方带「名字@语气」；空就是本色。只有本机插件嗓子认这一项。
+    voice: typeof payload?.voice === 'string' ? payload.voice : '',
     voiceFile, pluginsRoot, configFile: hostConfigFile, dir,
     hostPort: await hostPort(),
     base,
