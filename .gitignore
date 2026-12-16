@@ -2,6 +2,7 @@
 data/matches/
 data/saves/
 data/legacy.json
+data/turn-log.md
 models-cache.json
 
 # ===== 临时与备份 =====

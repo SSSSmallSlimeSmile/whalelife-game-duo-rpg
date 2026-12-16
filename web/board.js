@@ -1657,12 +1657,15 @@ function renderFree(scene, view) {
   target.title = '方向或对象';
   row.append(target);
 
-  const input = document.createElement('input');
-  input.className = 'wd-free-input';
-  input.type = 'text';
+  const input = document.createElement('textarea');
+  input.className = 'wd-free-input wd-free-area';
+  input.rows = 1;
   input.maxLength = 160;
   input.placeholder = '补充一句，比如：把灯举高，看门闩上那道痕';
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight || 36, 132) + 'px'; };
+  input.addEventListener('input', grow);
   row.append(input);
+  row.style.alignItems = 'flex-end';
 
   const send = el('button', 'wd-btn wd-free-send', '交这一步');
   send.type = 'button';
@@ -1743,17 +1746,19 @@ function renderFree(scene, view) {
     }
     send.disabled = true;
     const ok = await submitFree({ action, ...(payload === undefined ? {} : { payload }) }, status);
-    if (ok) input.value = '';
+    if (ok) { input.value = ''; input.style.height = ''; }
     send.disabled = !target.hidden && !target.value;
   }
 
   verb.addEventListener('change', fillTarget);
   send.addEventListener('click', fire);
   input.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
+    // 回车提交，Shift+回车换行（输入法选词中的回车不算）
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       fire();
     }
+    event.stopPropagation();
   });
 
   if (!freeVerbs(view).some(item => item.id === 'assist') && !matesHere.length) {
@@ -2805,6 +2810,8 @@ function artBox(scene, view, match) {
     const key = shotKey(shot);
     const seq = (requests.get(key) ?? 0) + 1;
     requests.set(key, seq);
+    // 这一张已经画过了：再点就是「换一张」。带一个随机偏移给固定种子挪一格，绕开同种子同 prompt 的缓存。
+    const seedShift = !query && photos.has(key) ? 1 + Math.floor(Math.random() * 99991) : 0;
     const here = () => !disposed && currentArt?.box === box;
     if (!query) {
       busy.add(key);
@@ -2813,7 +2820,7 @@ function artBox(scene, view, match) {
     }
     try {
       const data = await postGame('art', query ? { ...shot, query: true } : {
-        ...shot, artKey: S.scene.artKey, room: S.scene.room?.id,
+        ...shot, artKey: S.scene.artKey, room: S.scene.room?.id, ...(seedShift ? { seedShift } : {}),
         ...(shot.kind === 'scene' || shot.kind === 'closeup'
           ? { prompt: S.scene.artPrompt ?? '' }
           : mood.value === MOOD_CUSTOM
@@ -4705,7 +4712,7 @@ function watchLonelyChat(match) {
     if (form) form.before(bar); else chat.append(bar);
   }
 }
-// —— 桌聊里勘要画图：在话里附〔画：镜头｜描述〕，不消耗回合 ——
+// —— 桌聊里同伴要画图：在话里附〔画：镜头｜描述〕，不消耗回合 ——
 const ART_MARK_TEST = /[〔【]\s*画\s*[：:]/;
 const artMarkDone = new Set();
 let artMarkLoadedFor = '';
@@ -4868,7 +4875,7 @@ function showArtResult(job, url) {
   const story = document.querySelector('.wd-story');
   if (!story) return;
   const box = el('div', 'wd-artask-art');
-  box.append(el('div', 'wd-artask-cap', '第 ' + job.payload.round + ' 轮 · 勘画的 · ' + job.label));
+  box.append(el('div', 'wd-artask-cap', '第 ' + job.payload.round + ' 轮 · ' + (job.whale || '同伴') + '画的 · ' + job.label));
   const img = el('img', 'wd-art-img');
   img.alt = job.label;
   img.src = url;
@@ -4936,21 +4943,21 @@ function scanArtMarks(match) {
       let payload;
       try { payload = artPayloadFor(mark, match, view); }
       catch (error) { artBar('' + error.message, [], 6000); continue; }
-      const job = { payload, label: artMarkLabel(mark) };
+      const job = { payload, label: artMarkLabel(mark), whale: seatNamesOf(view).whale };
       if (humanAskedArt(match, seq)) {
-        job.bar = artBar('勘在画：' + job.label);
+        job.bar = artBar((job.whale || '同伴') + '在画：' + job.label);
         artQueue.push(job);
         pumpArtQueue();
       } else {
         const bar = el('div', 'wd-artask');
-        bar.append(el('span', 'wd-artask-text', '勘想画一张：' + job.label));
+        bar.append(el('span', 'wd-artask-text', (job.whale || '同伴') + '想画一张：' + job.label));
         const yes = el('button', '', '画');
         const no = el('button', '', '算了');
         yes.type = 'button';
         no.type = 'button';
         yes.addEventListener('click', () => {
           bar.remove();
-          job.bar = artBar('勘在画：' + job.label);
+          job.bar = artBar((job.whale || '同伴') + '在画：' + job.label);
           artQueue.push(job);
           pumpArtQueue();
         });

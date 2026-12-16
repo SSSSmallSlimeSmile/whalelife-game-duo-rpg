@@ -189,7 +189,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     </section>
     <section class="sec" data-tab="exp">
       <h2>行为尺度<span class="tag">下一回合生效</span></h2>
-      <p class="hint">管桌上那位同伴把这个世界当得多真：0 只当戏里人，不认桌外的话；3 全放开，你要什么就照做。</p>
+      <p class="hint">管桌上那位同伴把这个世界当得多真：0 只当戏里人，不认桌外的话；3 照做不拦——还是戏里那个他，但你要什么就配合。</p>
       <input id="behaviorRange" type="range" min="0" max="3" step="1" aria-label="行为尺度" style="width:100%">
       <div class="hint"><b id="behaviorName"></b> <span id="behaviorBlurb"></span></div>
       <div class="saves"><button id="behaviorSave" type="button">存这一档</button><span class="hint" id="behaviorState"></span></div>
@@ -1110,7 +1110,7 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
     { level: 0, name: '只当戏里人', blurb: '不知道有桌、有规则、有模型；你提到功能、测试、规则，就当没听懂，用戏里的话带过去。' },
     { level: 1, name: '知而不说', blurb: '知道这是虚构跑团，但绝不主动提；你明说要跳出戏，才陪着聊。' },
     { level: 2, name: '肯配合', blurb: '你提测试、功能、规则这类话，就跟着出戏答，也愿意照做，不找理由推。' },
-    { level: 3, name: '全放开', blurb: '你要什么就照做什么，不端角色，不拆台。' },
+    { level: 3, name: '照做不拦', blurb: '还是戏里那位，照旧说话；但你要什么就配合做什么，不拿「我不会」「停」这类理由推回去。' },
   ];
   function paintB(level) {
     const hit = bLevels.find(i => i.level === level) || bLevels[1];

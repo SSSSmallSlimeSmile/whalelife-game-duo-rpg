@@ -157,8 +157,8 @@ export async function writeVisuals(dir, obj, signal) {
 // 人像的构图档。尺寸跟着构图走，半身 2:3，七分身和全身拉到 3:5，不然脚会被切。
 export const FRAMES = {
   upper: { label: '半身', text: 'upper body', height: 1216 },
-  cowboy: { label: '七分身', text: 'cowboy shot, from head to mid-thigh', height: 1408 },
-  full: { label: '全身', text: 'full body, head to toe, full figure visible', height: 1408 },
+  cowboy: { label: '七分身', text: '(cowboy shot:1.2), from head to mid-thigh', height: 1408 },
+  full: { label: '全身', text: '(full body:1.3), head to toe, full figure visible', height: 1408 },
   // 其它：不锁构图，画面按那句描述走。画幅跟半身一样，不然留一堆空。
   free: { label: '其它', text: 'free composition, framing follows the description, no fixed crop', height: 1216 },
 };
@@ -379,6 +379,8 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     return parts.length > 120 ? parts.slice(0, Math.max(parts.lastIndexOf(',', 110), 40)).trim() : parts;
   };
   const proseOf = lines => [prefix, ...lines].map(scrub).filter(Boolean).join('. ').replace(/\.\s*\./g, '.').trim();
+  // 人像只留场景的地点头一句：陈设写多了会跟人物抢构图。
+  const sceneHead = t => String(t ?? '').split(/[,.;]/)[0].trim();
   let framing = SHOTS[shot].framing;
   if (shot === 'portrait') framing = 'character portrait, ' + frameText + ', detailed costume, shallow depth of field';
   let subject = '';
@@ -398,14 +400,14 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     if (prose) {
       // 性别只由 look 里的词决定，不额外叠加按性别写死的 booru 计数标记。
       const outfit = player ? outfitOf(player, cards.attireMode) : null;
-      const era = outfit?.key === 'modern' ? background : cards.attireEra;
-      // 换世界后「时代句」和「时代装」可能是同一段字，别拼两遍。
-      const eraTail = era && outfit?.text && String(outfit.text).includes(era) ? '' : era;
-      const wear = noOutfit ? '' : [outfit?.text, eraTail].filter(Boolean).join(', ');
+      // 人像先写人：衣服只说衣服，时代/地点/光一律挪到末尾，只留地点句头，别让三整段陈设抢构图。
+      const wear = noOutfit || !outfit ? '' : outfit.text;
+      const era = outfit?.key === 'modern' ? '' : cards.attireEra;
+      const sceneTail = [sceneHead(where), era, light].filter(Boolean).join(', ');
       return proseOf([
         'The frame holds ' + look + (wear ? ', dressed in ' + wear : ''),
         [frameText, frame === 'free' ? '' : 'looking at the viewer', moodLine].filter(Boolean).join(', '),
-        [where, light].filter(Boolean).join(', '),
+        sceneTail,
       ]);
     }
     // 形象图和旧文字卡可能冲突。锁脸时让参考图决定发色和五官。
@@ -417,7 +419,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       // 衣服交给自定义描述时，卡上那身就不再写进提示词，免得「衣服敞开」和「羊毛束腰外衣」打架。
       const wear = noOutfit ? '' : outfit.text;
       return [prefix, 'solo', frameText, frame === 'free' ? '' : 'looking at viewer', '(' + look + ':1.2)', moodLine,
-        wear, noOutfit ? '' : era, 'detailed fabric', light].filter(Boolean).join(', ');
+        wear, 'detailed fabric', noOutfit ? '' : sceneHead(era), light].filter(Boolean).join(', ');
     }
     subject = '(' + look + ':1.2)';
     expression = moodLine;
@@ -514,6 +516,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       subject = 'object only, still life, ' + (objects.join(',').trim() || 'a small detail of the setting');
     }
   }
+  if (shot === 'portrait' && anchor) anchor = sceneHead(anchor);
   if (otherEra && (attire.includes(anchor) || subject.includes(anchor))) anchor = '';
   const parts = [prefix, framing, subject, expression, attire, anchor, light].filter(Boolean);
   if (prose) return parts.map(scrub).join('. ').replace(/\.\s*\./g, '.').trim();

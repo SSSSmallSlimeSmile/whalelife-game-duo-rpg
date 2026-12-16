@@ -1139,6 +1139,7 @@ export async function apply(ctx: any) {
     const params = { visuals, kind, who, cast: shot.cast ?? [], mood: payload.mood, custom, room: payload.room, artPrompt, noOutfit: payload.noOutfit === true, frame, party: shot.party, style: art.style, lighting: art.lighting, seats };
     const bytes = background ? await drawBackground(payload.room, art, worldArt) : await drawImage({
       dir, art, signal, client: m.slice(0, 8), kind, who, players: namedPlayers(visuals, seats),
+      seedShift: Number.isInteger(payload.seedShift) ? payload.seedShift : 0,
       negativeExtra: ART_STYLES[art.style]?.negative ?? '',
       ...SHOTS[kind as keyof typeof SHOTS],
     ...(kind === 'portrait' ? { height: FRAMES[frame as keyof typeof FRAMES].height } : {}),
@@ -1185,7 +1186,11 @@ export async function apply(ctx: any) {
     }
     const mood = kind === 'portrait' && faceMood(payload.mood, payload.custom);
     const faces = mood ? who + '-' + mood + (shot.frame !== 'upper' ? '-' + shot.frame : '') : '';
-    const cache = mood ? new URL('faces/' + faces + '.png', file) : payload.force === true ? undefined : room;
+    // 重画：前端带一个 seedShift，给固定种子挪一格，绕开 ComfyUI 的「同 prompt 同种子直接返回旧图」；
+    // 同时不走表情缓存，不然还是拿回同一张。
+    const shiftRaw = Number(payload.seedShift ?? 0);
+    const seedShift = Number.isInteger(shiftRaw) ? ((shiftRaw % 100000) + 100000) % 100000 : 0;
+    const cache = seedShift ? undefined : mood ? new URL('faces/' + faces + '.png', file) : payload.force === true ? undefined : room;
     if ((kind === 'closeup' || (kind === 'scene' && payload.room == null)) && !String(payload.artPrompt ?? payload.prompt ?? '').trim()) {
       throw Error('这一轮裁判没给画面提示词，再走一步试试。');
     }
@@ -1196,7 +1201,7 @@ export async function apply(ctx: any) {
       else {
         // 入队时固定后端，等待本机显卡期间切换设置不能把本地任务转发到云端。
         const art = await readArtSettings();
-        enqueue(() => runArt(shot, payload, cache, job, art, world.worldArt, room)).then(() => finish(job), error => finish(job, error));
+        enqueue(() => runArt(shot, { ...payload, seedShift }, cache, job, art, world.worldArt, room)).then(() => finish(job), error => finish(job, error));
       }
     } catch (error) {
       finish(job, error);

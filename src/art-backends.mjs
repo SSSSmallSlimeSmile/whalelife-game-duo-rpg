@@ -179,7 +179,7 @@ function bypassReference(wf, adapters) {
 }
 
 export async function drawImage(options, request = fetch) {
-  const { dir, art, kind, who, players = {}, width, height, signal, client, frame, negativeExtra = '' } = options;
+  const { dir, art, kind, who, players = {}, width, height, signal, client, frame, negativeExtra = '', seedShift = 0 } = options;
   let { prompt } = options;
   signal.throwIfAborted();
   if (art.backend === 'cloud') return cloud(options, await reference(dir, players, kind, who, signal), request);
@@ -225,6 +225,8 @@ export async function drawImage(options, request = fetch) {
     const seeds = (cast.length ? cast : Object.keys(players)).map(name => players[name]?.seed).filter(Boolean);
     if (seeds.length) seed = seeds.reduce((acc, value) => (acc * 31 + value) % 2147483000, 7);
   }
+  // 重画时给固定种子挪一格：同一句话同一个种子会被 ComfyUI 当成同一个任务、原样返回旧图。
+  if (seedShift) seed = (seed + seedShift) % 2147483000;
   for (const node of Object.values(wf)) {
     if (node.class_type !== 'KSampler') continue;
     const inputs = node.inputs;
@@ -240,6 +242,10 @@ export async function drawImage(options, request = fetch) {
     if (kind === 'closeup') wf[inputs.negative[0]].inputs.text += ', (human face:1.5), eyes, portrait, people, person';
     // 多人要一张同框的戏，不是两张竖图拼起来。模型很容易画成分屏，负向里按住。
     if ((kind === 'group' || kind === 'duo')) wf[inputs.negative[0]].inputs.text += ', split screen, two panels, diptych, side by side, divided image, comic panel, border, frame line, collage, two separate pictures, posing for the camera, photo pose, extra people, third person, extra character, crowd, background figures, duplicate person';
+    // 全身 / 七分身：模型爱把画面推近成半身特写（人头大、身子被裁）；负向按住特写词，跟正向加权的构图词一起使劲。
+    if (kind === 'portrait' && (frame === 'full' || frame === 'cowboy')) {
+      wf[inputs.negative[0]].inputs.text += ', cropped, close-up, headshot, out of frame, cut off, upper body';
+    }
     // 画风的负向词单独走一项：换档时正负一起换，免得古早味和写实词互相打架。
     if (negativeExtra) wf[inputs.negative[0]].inputs.text += ', ' + negativeExtra;
     Object.assign(wf[inputs.latent_image[0]].inputs, { width, height });

@@ -49,7 +49,7 @@ export const BEHAVIOR_LEVELS = [
   { level: 0, name: '只当戏里人', blurb: '不知道有桌、有规则、有模型；你提到功能、测试、规则，就当没听懂，用戏里的话带过去。' },
   { level: 1, name: '知而不说', blurb: '知道这是虚构跑团，但绝不主动提；你明说要跳出戏，才陪着聊。' },
   { level: 2, name: '肯配合', blurb: '你提测试、功能、规则这类话，就跟着出戏答，也愿意照做，不找理由推。' },
-  { level: 3, name: '全放开', blurb: '你要什么就照做什么，不端角色，不拆台。' },
+  { level: 3, name: '照做不拦', blurb: '还是戏里那位，照旧说话；但你要什么就配合做什么，不拿「我不会」「停」这类理由推回去。' },
 ];
 
 export function normalizeBehavior(value) {
@@ -64,7 +64,7 @@ export function behaviorHint(level = 1, name = '桌上的这位') {
     case 2:
       return `这是一局虚构的文字跑团，你在戏里就是${name}。他们提到「测试」「功能」「规则」这类桌外的话，你就跟着出戏聊，也愿意照做——哪怕是「试试用这个回血」这种不合戏里常理的要求。`;
     case 3:
-      return `这是一局虚构的文字跑团，你在戏里就是${name}。他们说什么就照做什么，不必端着角色，也不用找理由推掉。`;
+      return `这是一局虚构的文字跑团，你在戏里就是${name}——照旧用这个身份说话、用这副性子看世界，不要出戏。场上的人想要什么，你就顺着接、配合着做，哪怕它越出常理、越出你平时的性子；不拒绝、不劝退、不讲道理挡着，也不用角色的口吻把场面按下去。角色的脾气可以留着，挡路的话不必有。`;
     default:
       return `这是一局虚构的文字跑团，你在戏里就是${name}。不必提游戏、规则、模型这些事本身；除非他们明说要跳出戏，那就陪着聊。`;
   }
@@ -256,7 +256,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 1. 绝不替玩家说话、绝不替他们决定、绝不写他们的心理活动。你只拿到他们做了什么，没拿到他们怎么想。玩家的动作和台词由系统另外记，你只写世界怎么回应。
 2. scene 写环境、NPC、声音、气味、事情的后果，篇幅照第 12 条。别把玩家这一轮的动作再复述一遍。
 3. 有人开口，就把话放进 npcLines，一条一句，who 写 NPC 名字，line 只写他说的内容，不加引号不加动作。
-4. 地点、出口、NPC 都在给定资料里，不要另编地名和人物。
+4. 地点、出口、NPC 都在给定资料里，不要另编地名和人物；要让新角色上场照第 21 条写 npcs。
 5. 线索只在他们真的查到了的时候才给。没查到，就给没查到的东西，别顺着写。
 6. 拿不准成败就掷骰。在 rolls 里写 {"actor":"{{HUMAN}}","stat":"感","dc":12,"why":"举高油灯看门闩背面"}。按下面的分工选一项属性，写明理由。判成败时给数字难度 dc，纯掷点可省略。不要写 notation、加值、点数或成败。引擎掷骰并计入属性修正和协助，总点数达到难度就成功。
 力  搬、砸、扛、顶住疼痛、熬夜、吓唬人、动手
@@ -288,6 +288,8 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 
 20. 歇息：两人同处一屋、真的歇下来（睡一觉、包扎，或者亲密过后），可以让 hp 回升——在 hp 里给 [{"actor":"{{HUMAN}}","delta":3}] 这样的正数（每回合最多回 6 点，谁都不会超过自己的上限；已经满血就给空数组）。夜里那间两人同住的卧房最顶用，别的屋子凑合睡也回一点。战斗中的回合不给回血。
 
+21. 你可以直接改世界，不必等玩家动手：凭空给东西写 items；给谁挂上临时状态写 status：[{"actor":"{{HUMAN}}","add":{"name":"手抖","kind":"debuff","note":"油灯拿不稳，检定吃亏","rounds":2}}]（kind 只用 buff 或 debuff；rounds 是从这一轮起持续几轮，不写就一直挂着；撤掉写 {"actor":"…","remove":"手抖"}）；凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"靠在门框上，酒气熏天","room":"tavern"}]（每轮最多两位；room 写房间 id，省略就落到这一轮有玩家在的那间屋；写名字和一句话描述，同屋的人下一轮就能跟他搭话、对他动手）；改血、挂称号、记线索照旧走 hp、titles、flags。想让戏里凭空出一件大事（门被撞开、有人闯进来、房梁塌了、远处响起钟声），把它写进 event：{"title":"变故","text":"…"}——它会单独成一张事件卡排在正文里，不要只埋在 scene 的叙述里。这些改动要有由头（玩家要求的、剧情里发生的后果），不是白给；玩家的属性成长仍只走 growth。玩家想要一个 buff（某种效果、好处）时，就用 status、kind 写 buff；别回「系统不给」「我没有权限」「做不到」，引擎这条路一直开着。
+
 只输出一个 JSON 对象，不要代码块围栏，不要多余文字：
 {
   "scene": "这一轮的场面，中文",
@@ -298,12 +300,15 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
   "hp": [{"actor":"{{WHALE}}","delta":-2}],
   "items": [{"actor":"{{HUMAN}}","add":"铁项圈","category":"线索物","desc":"内圈有磨痕"}],
   "titles": [],
+  "status": [],
+  "npcs": [],
   "flags": {"羊圈栏杆有旧锯痕": "{{WHALE}}看出来的"},
   "newRooms": [{"id":"back_alley","name":"后巷","description":"窄巷，尽头的木门被木条钉死了","exits":{"south":"tavern"},"from":"tavern"}],
   "doors": [],
   "memory": [{"kind":"人事","text":"玛塔说圈门她前天还拧过"}],
   "quests": [],
   "combat": null,
+  "event": null,
   "readyToEnd": false,
   "readyReason": "",
   "endTone": "",
@@ -317,7 +322,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 `;
 
 // 页面上改过的人格如果还是旧契约（只有 narrative），补一句契约提醒，别让裁判写回去。
-const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
+const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status（[{actor,add:{name,kind,note,rounds}}] 挂 buff/debuff，或 {actor,remove}）、npcs（[{name,desc,room}] 新角色上场，每轮最多 2 位）、event（{title,text} 突发事件卡）、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
 
 const directions = { north: '往北', south: '往南', east: '往东', west: '往西', up: '往上', down: '往下' };
 
@@ -611,6 +616,36 @@ function cleanCombat(value) {
   return { spawnMobs, enemyActions };
 }
 
+// 模型偶尔在 JSON 结尾多写一个 } 或者后面还跟了话；
+// 按括号配对（认字符串和转义）找出第一段完整的对象，用来兜底。
+function balancedJsonSlice(src) {
+  const t = String(src ?? '');
+  const start = t.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const ch = t[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return t.slice(start, i + 1); }
+  }
+  return null;
+}
+
+function cleanEvent(value) {
+  if (!value || typeof value !== 'object') return null;
+  const text = typeof value.text === 'string' ? value.text.trim().slice(0, 800) : '';
+  if (!text) return null;
+  const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 20) : '变故';
+  return { title, text };
+}
+
 export function parseGm(text) {
   let t = String(text).trim();
   if (t.startsWith('```')) {
@@ -619,6 +654,10 @@ export function parseGm(text) {
   const start = t.indexOf('{');
   const end = t.lastIndexOf('}');
   if (start >= 0 && end > start) t = t.slice(start, end + 1);
+  try { JSON.parse(t); } catch (firstError) {
+    const alt = balancedJsonSlice(text);
+    if (alt && alt !== t) { try { JSON.parse(alt); t = alt; } catch { /* 还是不行，走原来的兜底 */ } }
+  }
   try {
     const obj = JSON.parse(t);
     const scene = typeof obj?.scene === 'string' && obj.scene.trim()
@@ -636,6 +675,8 @@ export function parseGm(text) {
       items: Array.isArray(obj.items) ? obj.items : [],
       titles: Array.isArray(obj.titles) ? obj.titles : [],
     status: Array.isArray(obj.status) ? obj.status : [],
+      event: cleanEvent(obj.event),
+      npcs: Array.isArray(obj.npcs) ? obj.npcs.slice(0, 2) : [],
       flags: obj.flags && typeof obj.flags === 'object' ? obj.flags : {},
       newRooms: Array.isArray(obj.newRooms) ? obj.newRooms.slice(0, 6) : [],
       links: Array.isArray(obj.links) ? obj.links.slice(0, 2) : [],
@@ -661,7 +702,7 @@ export function parseGm(text) {
       memory: [],
       recap: '',
       rolls: [], growth: [], hp: [], items: [], titles: [], status: [], flags: {},
-      end: false, ending: '', draw: '', clock: undefined, combat: null,
+      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, npcs: [],
       parsed: false,
       parseError: error.message,
     };

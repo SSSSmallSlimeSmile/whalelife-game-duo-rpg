@@ -1941,3 +1941,13 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 .wd-preface-body{margin-top:6px;color:#4a4436;line-height:1.8;font-size:14px}
 .wd-preface-body p{margin:0 0 6px}
 .wd-preface-body p:last-child{margin-bottom:0}
+
+/* 自由卡输入框改成可换行的多行框：回车提交、Shift+回车换行 */
+.wd-free-input.wd-free-area {
+  resize: none;
+  line-height: 1.5;
+  min-height: 36px;
+  max-height: 132px;
+  overflow-y: auto;
+  padding: 7px 10px;
+}

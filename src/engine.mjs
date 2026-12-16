@@ -13,7 +13,7 @@ import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
-import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint } from './gm.mjs';
+import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm } from './gm.mjs';
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
@@ -274,6 +274,7 @@ function fillGmTokens(gm, state) {
   if (Array.isArray(gm.npcLines)) gm.npcLines = gm.npcLines.map(line => ({ ...line, line: fillTokens(line?.line, state) }));
   if (typeof gm.ending === 'string') gm.ending = fillTokens(gm.ending, state);
   if (typeof gm.recap === 'string') gm.recap = fillTokens(gm.recap, state);
+  if (gm.event && typeof gm.event.text === 'string') gm.event.text = fillTokens(gm.event.text, state);
   return gm;
 }
 
@@ -686,6 +687,42 @@ function applyLinks(state, incoming, acts, log) {
 
 // 裁判自己造门：每轮最多一扇，只能挂在「这一轮有玩家在」的屋里；同一层没探明的门最多 6 扇。
 const MAX_DOORS_PER_LAYER = 6;
+
+// 裁判凭空让新角色上场：写进这一局的 npc 名册，同屋的人下一轮就能搭话、动手。
+function applyNewNpcs(state, list, acts, log) {
+  if (!Array.isArray(list) || !list.length) return;
+  const table = roomsOf(state);
+  const npcs = npcsOf(state);
+  const here = new Set((acts ?? []).map(a => state.players?.[a.seat]?.room).filter(Boolean));
+  if (!here.size) {
+    const cur = state.players?.[state.current]?.room;
+    if (cur) here.add(cur);
+  }
+  let added = 0;
+  for (const entry of list) {
+    if (added >= 2) { log.push('（人物）每轮最多来两位，其余略过'); break; }
+    const name = typeof entry?.name === 'string' ? entry.name.trim().slice(0, 12) : '';
+    if (!name) { log.push('（人物）没名字的来客，略过'); continue; }
+    if (state.players.some(p => p.name === name) || Object.values(npcs).some(n => n?.name === name)) {
+      log.push('（人物）已经有一个「' + name + '」了，这位没加进来');
+      continue;
+    }
+    let roomId = String(entry?.room ?? '').trim();
+    if (!table[roomId]) roomId = Object.entries(table).find(([, r]) => r?.name === roomId)?.[0] ?? '';
+    if (!roomId) roomId = [...here][0] ?? '';
+    if (!table[roomId]) { log.push('（人物）' + name + ' 不知道该站哪儿，没加进来'); continue; }
+    if (Object.keys(npcs).length >= 30) { log.push('（人物）名册满了（30 位），' + name + ' 没加进来'); continue; }
+    let n = Object.keys(npcs).length + 1;
+    let id = 'guest_' + n;
+    while (npcs[id] || table[id] || state.players.some(p => p.id === id)) id = 'guest_' + (++n);
+    const desc = typeof entry?.desc === 'string' ? entry.desc.trim().slice(0, 120) : '';
+    const look = typeof entry?.look === 'string' ? entry.look.trim().slice(0, 200) : '';
+    npcs[id] = { name, room: roomId, desc, ...(look ? { look } : {}), gm: true };
+    added++;
+    log.push('（人物）' + name + '来到' + table[roomId].name + (desc ? '：' + desc : ''));
+  }
+}
+
 function applyGmDoors(state, list, acts, log) {
   if (!Array.isArray(list) || !list.length) return;
   const table = roomsOf(state);
@@ -849,7 +886,7 @@ export const GM_HELP =
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
-const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、flags、hp），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。';
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
 
 function findPlayer(state, word) {
   const name = String(word ?? '').trim();
@@ -2199,6 +2236,7 @@ export async function act(previous, actionId, payload) {
         .map(line => (line.who ? line.who + '：' : '') + '「' + line.line + '」')
         .join('\n');
       applyGmEffects(state, gm, detail, null, false);
+      applyNewNpcs(state, gm.npcs, [{ seat: state.current }], detail);
       for (const tplId of gm.combat?.spawnMobs ?? []) spawnMob(state, tplId, 1, detail);
       detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
       detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
@@ -2341,6 +2379,11 @@ export async function act(previous, actionId, payload) {
     const detailLevel = state.gmDetail ?? currentDetail();
     const gm = fillGmTokens(await judgeTurn(state, acts, detailLevel), state);
     applyGmEffects(state, gm, detail, state.assist ?? null);
+    applyNewNpcs(state, gm.npcs, acts, detail);
+    if (gm.event?.text) {
+      state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: gm.event.title || '变故', text: gm.event.text }];
+      detail.push('【事件】' + (gm.event.title || '变故') + '：' + gm.event.text.slice(0, 80));
+    }
     resolveCombat(state, acts, gm.combat, detail);
     for (const t of detail) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
     const roomIdsBefore = new Set(Object.keys(roomsOf(state)));
@@ -2386,6 +2429,19 @@ export async function act(previous, actionId, payload) {
 }
 
 // ---------- 公开盘面 ----------
+
+// 早先裁判把 JSON 整段当场面落过盘（多写一个 } 导致解析失败）。
+// 展示时再按宽容解析试一次：只改 view 的输出，不动存档。
+function sceneText(text) {
+  const raw = String(text ?? '');
+  const t = raw.trim();
+  if (!t.startsWith('{') || !t.includes('"scene"')) return raw;
+  try {
+    const gm = parseGm(t);
+    if (gm.parsed && gm.scene) return gm.scene;
+  } catch { /* 照原文返回 */ }
+  return raw;
+}
 
 export function view(state) {
   checkRules(state);
@@ -2443,12 +2499,12 @@ export function view(state) {
       },
       npcsHere: Object.entries(npcsOf(state)).filter(([, n]) => n.room === player.room)
         .map(([id, n]) => ({ id, name: n.name, desc: n.desc })),
-      narrative: fillTokens(state.narrative || sc.opening, state),
-      scene: state.scene ?? '',
+      narrative: fillTokens(sceneText(state.narrative) || sc.opening, state),
+      scene: sceneText(state.scene ?? ''),
       npcLines: [...(state.npcLines ?? [])],
       gmDetail: state.gmDetail ?? currentDetail(),
       usage: state.usage ? structuredClone(state.usage) : null,
-      history: (state.log ?? []).slice(-12).map(entry => ({ round: entry.round, narrative: fillTokens(entry.narrative, state), acts: entry.acts.map(a => `${a.name}：${a.label}`) })),
+      history: (state.log ?? []).slice(-12).map(entry => ({ round: entry.round, narrative: fillTokens(sceneText(entry.narrative), state), acts: entry.acts.map(a => `${a.name}：${a.label}`) })),
       flags: { ...state.flags },
       pending: state.pending.map(a => ({ name: a.name, label: a.label })),
       assist: state.assist ?? null,
