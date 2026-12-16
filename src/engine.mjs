@@ -675,6 +675,36 @@ function applyLinks(state, incoming, acts, log) {
   }
 }
 
+// 裁判自己造门：每轮最多一扇，只能挂在「这一轮有玩家在」的屋里；同一层没探明的门最多 6 扇。
+const MAX_DOORS_PER_LAYER = 6;
+function applyGmDoors(state, list, acts, log) {
+  if (!Array.isArray(list) || !list.length) return;
+  const table = roomsOf(state);
+  const here = new Set((acts ?? []).map(a => state.players?.[a.seat]?.room).filter(Boolean));
+  if (!here.size) {
+    const cur = state.players?.[state.current]?.room;
+    if (cur) here.add(cur);
+  }
+  let added = 0;
+  for (const entry of list) {
+    if (added >= 1) { log.push('（门）每轮最多造一扇，其余略过'); break; }
+    const roomId = String(entry?.room ?? '').trim() || [...here][0] || '';
+    const dir = dirWord(entry?.dir ?? '');
+    const label = String(entry?.label ?? '').trim().slice(0, 16) || '一扇门';
+    const room = table[roomId];
+    if (!room || !DIRECTIONS.includes(dir)) { log.push('（门）看不明白的门，略过'); continue; }
+    if (!here.has(roomId)) { log.push('（门）' + room.name + '此刻没人在，门没挂上'); continue; }
+    if (room.exits?.[dir] || room.doors?.[dir]) { log.push('（门）' + room.name + '的' + (dirLabels[dir] ?? dir) + '那边已经有路了，门没挂上'); continue; }
+    const layer = Number.isSafeInteger(room.z) ? room.z : 0;
+    const count = Object.values(table).filter(r => (Number.isSafeInteger(r.z) ? r.z : 0) === layer)
+      .reduce((k, r) => k + Object.keys(r.doors ?? {}).length, 0);
+    if (count >= MAX_DOORS_PER_LAYER) { log.push('（门）这一层没探明的门已经 ' + MAX_DOORS_PER_LAYER + ' 扇了，' + room.name + '这扇没挂上'); continue; }
+    room.doors = { ...(room.doors ?? {}), [dir]: { label } };
+    added++;
+    log.push('（门）' + room.name + ' 往' + (dirLabels[dir] ?? dir) + '多了一扇门：' + label + '（还没探明）');
+  }
+}
+
 // 玩家交的 door-<方向> 是在推一扇没探明的门：裁判给了新房（或打通了路）门就开，只挪推门的那一位。
 function resolveDoors(state, acts, newIds, log) {
   const table = roomsOf(state);
@@ -1756,6 +1786,15 @@ function turnRuleKeys(state, roomId, room, acts) {
   return keys;
 }
 
+function doorHintFor(rooms, roomId, acts) {
+  const room = rooms?.[roomId];
+  if (!room) return false;
+  const ways = Object.values(room.exits ?? {}).length + Object.keys(room.doors ?? {}).length;
+  if (ways > 1) return false;
+  return (acts ?? []).some(a => ['search', 'look', 'listen'].includes(String(a?.action ?? '')) ||
+    /搜|察看|看|听|摸|翻/.test(String(a?.label ?? '')));
+}
+
 async function judgeTurn(state, acts, detail, finish = false, question = '') {
   const sc = scenarioFor(state);
   freezePrefix(state, sc);
@@ -1766,7 +1805,8 @@ async function judgeTurn(state, acts, detail, finish = false, question = '') {
   const recalled = await recallFor(state, acts, finish);
   const tail = buildTail({ ...state, rooms, npcs, acts, finish, ends: sc.ends, quests: questList(state, sc),
     sideRules: turnRuleKeys(state, roomId, rooms[roomId], acts),
-    assist: finish || question ? null : state.assist, recalled, askRules: question ? ASK_RULES : '' });
+    assist: finish || question ? null : state.assist, recalled, askRules: question ? ASK_RULES : '',
+    doorHint: !finish && !question && doorHintFor(rooms, roomId, acts), doorRoom: roomId });
   const turn = question ? '【玩家直接跟你说一句】\n' + acts[0].name + '：「' + question + '」' : buildUserTurn({ acts });
   const gm = await callGm(turn, { state, detail, tail });
   if (state.useSideRules) {
@@ -1947,9 +1987,10 @@ function questList(state, sc) {
   const saved = Array.isArray(state.quests) && state.quests.length ? state.quests : source;
   return saved.map(q => {
     // 证据词以剧本当前那份为准：改过词表之后，老局也立刻用上新的。
-    const src = source.find(item => item.id === q.id)?.evidence;
-    const evidence = Array.isArray(src) ? src : (Array.isArray(q.evidence) ? q.evidence : []);
-    return { state: 'open', note: '', ...q, evidence: [...evidence] };
+    const found = source.find(item => item.id === q.id);
+    const evidence = Array.isArray(found?.evidence) ? found.evidence : (Array.isArray(q.evidence) ? q.evidence : []);
+    const phase = String(found?.phase ?? q.phase ?? '').trim().slice(0, 20);
+    return { state: 'open', note: '', ...q, evidence: [...evidence], phase };
   });
 }
 
@@ -1998,6 +2039,14 @@ export function applyQuests(state, list, clues = state.clues ?? []) {
       continue;
     }
     if (q.state !== 'open') continue;
+    // 选三：候选挂着 → 下一轮标「待确认」提醒裁判；连着两轮都没人裁决，就按线索确证（引擎兜底）。
+    if (q.pending && q.seenRound != null && state.round - q.seenRound >= 2) {
+      q.state = 'done';
+      q.note = '线索确证（裁判两轮没裁决，按候选线索确认）';
+      delete q.candidates; delete q.pending; delete q.seenRound;
+      lines.push('任务：' + q.title + '（完成）');
+      continue;
+    }
     const hits = clues.filter(line => typeof line === 'string' && q.evidence.some(word =>
       typeof word === 'string' && word.trim() && line.includes(word.trim()))).slice(-3);
     if (!hits.length) {
@@ -2134,6 +2183,7 @@ export async function act(previous, actionId, payload) {
     let askEvent = null;
     try {
       const gm = await judgeTurn(state, [{ name: human.name, label: askText }], state.gmDetail ?? currentDetail(), false, askText);
+      const askActs = null;
       const scene = String(gm.scene ?? '').trim();
       const spoke = (gm.npcLines ?? [])
         .filter(line => { const t = String(line?.line ?? '').trim(); return t && !scene.includes(t); })
@@ -2143,6 +2193,7 @@ export async function act(previous, actionId, payload) {
       for (const tplId of gm.combat?.spawnMobs ?? []) spawnMob(state, tplId, 1, detail);
       detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
       detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
+      applyGmDoors(state, gm.doors, askActs, detail);
       if (gm.clock) state.clock = readClock(gm.clock, state.clock);
       const declared = gm.event && typeof gm.event === 'object' ? String(gm.event.text ?? '').trim() : '';
       const spawned = (Array.isArray(gm.combat?.spawnMobs) && gm.combat.spawnMobs.length > 0) || detail.some(t => String(t).startsWith('【遭遇】'));
@@ -2287,6 +2338,7 @@ export async function act(previous, actionId, payload) {
     detail.push(...mergeRooms(state, gm.newRooms).map(t => '（造）' + t));
     detail.push(...applyLayout(state, gm.layout).map(t => '（布局）' + t));
     applyLinks(state, gm.links, acts, detail);
+    applyGmDoors(state, gm.doors, acts, detail);
     resolveDoors(state, acts, Object.keys(roomsOf(state)).filter(id => !roomIdsBefore.has(id)), detail);
     state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
     if (Array.isArray(state.gmSceneLog) && state.gmSceneLog.length) {

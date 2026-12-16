@@ -250,10 +250,12 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 
 17. 按本局任务 id 报 quests，任务可以乱序推进。只报有变化的项，查实用 done，确认失败用 failed，推翻旧结论用 overturned 并在 note 说明原因。新证据重新确立结论时可再报 done。flags 只记查实的线索，传闻和猜测留在对话里。
 【任务】那一栏里列出的候选证据，是引擎从这一轮落下的线索里替你捞的：可能对得上，也可能只是提了一嘴。认定了就报 done，确定办不成报 failed，觉得不算证据就别报——不要因为它列出来就默认算数。
+剧本分了幕时，【任务】栏只列当前这一幕；把这一幕的任务都结了（done / failed / overturned 都算有结果），下一幕才会摆出来。候选挂了一轮还没人裁决的，下一轮你仍不判，引擎会按线索确证——所以该判就判。
 
 18. 战斗：状态里出现【战斗】时，那几只活着的怪都在那一栏。想让新怪扑上来就写 combat.spawnMobs（世界里的怪物 id 见表）；要让某只怪这一轮打谁，就在 combat.enemyActions 里写 {"mobUid":"…","target":"{{HUMAN}}","actionDesc":"扑向…"}——活着的怪每只都要有一条，漏了引擎会自己兜底。没有战斗时 combat 给 null。命中、伤害、扣血全由引擎掷骰算，你不要在 hp 里扣，也不要在 scene 里报剩余血量；rolls 只写战斗之外的探索判定。战斗时玩家交的是 combat- 开头的动作（攻击、佯攻、防御、挡刀、救援、脱身），照【系统记录】里的结果写谁挨了什么伤、谁把谁打倒了，别自己另编一套。怪全倒或都脱身了，写一句收束，combat 给 null。
 
 19. 没探明的门：房间资料里【没探明的门】那一栏列着哪几个方向有还没进去过的门。玩家这一轮交的是 door-<方向>，就是在推那扇门。推得开：用 newRooms 开一间屋（from 写这间屋的 id），或者用 links 连到一间已有屋子（[{"from":"这间屋","dir":"方向","to":"那间屋"}]，每轮最多一条，至少一头是玩家此刻所在的屋子）；门开了引擎会把推门的那位挪进去。推不开、是死路：别给 newRooms，在 scene 里写它纹丝不动、后面是什么声音或气味。别提前把门后是什么写到别处去。
+反过来，这一轮如果该出现一扇新门（墙后有响、玩家正在搜这间屋、屋里四通只剩一条路），你也可以主动报 doors：[{"room":"房间 id","dir":"west","label":"一扇小木门"}]——每轮最多一扇，只能写本轮有玩家在的那间屋，同一层没探明的门最多 6 扇。给完这门，玩家下一轮就能推它。
 
 只输出一个 JSON 对象，不要代码块围栏，不要多余文字：
 {
@@ -267,6 +269,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
   "titles": [],
   "flags": {"羊圈栏杆有旧锯痕": "{{WHALE}}看出来的"},
   "newRooms": [{"id":"back_alley","name":"后巷","description":"窄巷，尽头的木门被木条钉死了","exits":{"south":"tavern"},"from":"tavern"}],
+  "doors": [],
   "memory": [{"kind":"人事","text":"玛塔说圈门她前天还拧过"}],
   "quests": [],
   "combat": null,
@@ -279,7 +282,8 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 }
 【开新地方】出村按当轮同名细则写 newRooms，没给就不开。
 
-没有内容的字段给空数组或空对象。`;
+没有内容的字段给空数组或空对象。
+`;
 
 // 页面上改过的人格如果还是旧契约（只有 narrative），补一句契约提醒，别让裁判写回去。
 const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
@@ -378,10 +382,36 @@ export function buildUserTurn({ acts }) {
   return ['【他们这一轮做了什么】', ...acts.map(a => '- ' + a.name + '：' + a.label)].join('\n');
 }
 
+function questLine(q) {
+  const head = q.id + ' ' + q.title + '（' + q.state + (q.note ? '，' + q.note : '') + '）';
+  if (q.state !== 'open' || !q.candidates?.length) return head;
+  return head + ' 候选证据：' + q.candidates.join(' / ') +
+    '——引擎从这一轮落下的线索里替你捞的，可能对得上，也可能只是提了一嘴。' +
+    '认定了就在 quests 里报 done，确定办不成报 failed，觉得不算证据就别报。' +
+    (q.pending ? '（已挂了一轮没人裁决；这一轮你还不判，下一轮引擎就按线索确证。）' : '');
+}
+
+// 剧本分了幕（quest 带 phase）：只把当前这一幕摆出来——第一个还有 open 任务的幕；
+// 更早的幕只剩没结的，后面的幕不提前露（防剧透）。没分幕的剧本照旧全列。
+function questTail(quests) {
+  if (!quests.some(q => q.phase)) return '【任务】' + quests.map(questLine).join('；');
+  const order = [...new Set(quests.map(q => q.phase || ''))];
+  const cur = quests.find(q => q.state === 'open')?.phase ?? '';
+  const idx = order.indexOf(cur);
+  const show = quests.filter(q => {
+    const i = order.indexOf(q.phase || '');
+    if (i === idx) return true;
+    if (i < idx) return q.state === 'open' || q.state === 'overturned';
+    return false;
+  });
+  return (cur ? '【任务 · ' + cur + '】' : '【任务】') + show.map(questLine).join('；');
+}
+
 export function buildTail({
   worldBlock, rooms = {}, npcs = {}, players = [], acts = [], flags = {}, assist, clock = {}, gmChanges = [], round,
   memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [],
   askRules = '', sideRules: ruleKeys = [], combat = null, creatures = {},
+  doorHint = false, doorRoom = '',
 }) {
   const snapshot = players.map(p => {
     const status = (p.status ?? []).map(x => [x.name, x.kind, x.note, x.until && '至第' + x.until + '轮'].filter(Boolean).join('·'));
@@ -397,13 +427,8 @@ export function buildTail({
     ...snapshot,
     assist && '【配合】' + assist.name + ' 给 ' + assist.target + ' 打下手，系统已加 2 点，别再加。',
     gmChanges.length && '【系统记录】' + gmChanges.join('；'),
-    quests.length && '【任务】' + quests.map(q => {
-      const head = q.id + ' ' + q.title + '（' + q.state + (q.note ? '，' + q.note : '') + '）';
-      if (q.state !== 'open' || !q.candidates?.length) return head;
-      return head + ' 候选证据：' + q.candidates.join(' / ') +
-        '——引擎从这一轮落下的线索里替你捞的，可能对得上，也可能只是提了一嘴。' +
-        '认定了就在 quests 里报 done，确定办不成报 failed，觉得不算证据就别报。';
-    }).join('；'),
+    quests.length && questTail(quests),
+    doorHint && '【可以造门】这间屋四通只剩一条路（房间 ' + (doorRoom || '') + '）。这一轮的场面里若该出现一扇新门（墙后有响、摸到一扇矮门、地下露出活板门），可以在 doors 里报：[{"room":"' + (doorRoom || '') + '","dir":"west","label":"一扇小木门"}]（dir 用 north/south/east/west/up/down）。每轮最多一扇，只能写玩家此刻所在的屋，同一层没探明的门最多 6 扇。没挂上就没有，不必硬塞。',
     combat && (combat.mobs ?? []).some(m => m.hp > 0) && '【战斗】存活怪物：' + combat.mobs.filter(m => m.hp > 0).map(m => m.uid + '·' + m.name + '（HP ' + m.hp + '/' + m.maxHp + '，AC ' + m.ac + '）').join('；')
       + '。你在 combat.enemyActions 里给每只活怪指定这一轮打谁：{mobUid,target,actionDesc}，target 填玩家名字。想加新怪就在 combat.spawnMobs 里写模板 id（可用：' + Object.keys(creatures ?? {}).join('、') + '）。命中、伤害、扣血由引擎算，别写 hp、也别在 scene 里报剩余血量。',
     (finish || Object.keys(flags).length) && '【已查实】' + (Object.entries(flags).map(([k,v]) => k + (v ? '：' + v : '')).join('；') || '无'),
@@ -583,6 +608,7 @@ export function parseGm(text) {
       flags: obj.flags && typeof obj.flags === 'object' ? obj.flags : {},
       newRooms: Array.isArray(obj.newRooms) ? obj.newRooms.slice(0, 6) : [],
       links: Array.isArray(obj.links) ? obj.links.slice(0, 2) : [],
+      doors: Array.isArray(obj.doors) ? obj.doors.slice(0, 2) : [],
       layout: Array.isArray(obj.layout) ? obj.layout.slice(0, 6) : [],
       quests: Array.isArray(obj.quests) ? obj.quests.slice(0, 6) : [],
       readyToEnd: obj.readyToEnd === true,
