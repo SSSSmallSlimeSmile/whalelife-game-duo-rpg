@@ -1898,3 +1898,11 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 
 .wd-tl-line { line-height: 1.65; }
 .wd-tl-sub { margin-top: 2px; padding-left: 2.6em; }
+
+/* —— 世界地图：没探明的门、跨层角标、门的确认气泡 —— */
+.wd-door-ask { position: fixed; z-index: 420; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #fffdf6; border: 1px solid #b98a3c; border-radius: 10px; box-shadow: 0 6px 20px rgba(40, 30, 10, .18); font-size: 14px; color: #294744; }
+.wd-door-ask-text { white-space: nowrap; }
+.wd-door-ask .wd-btn { padding: 3px 10px; font-size: 13px; }
+.wd-room-flash > rect { animation: wd-room-flash 1.5s ease-out 1; }
+@keyframes wd-room-flash { 0%, 100% { stroke: #b98a3c; } 50% { stroke: #d6452b; stroke-width: 5; } }
+.wd-stairs:hover rect, .wd-door:hover rect { stroke: #b98a3c; }

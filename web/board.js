@@ -297,113 +297,44 @@ function openSheet() {
 }
 
 // 地图在这份文件里生成（原来 src/map-svg.mjs 那一版已并入，且加了楼层分层）。
-// 保留旧版坐标；实际房间、名称和出口以这局的地图快照为准。
-const mapPositions = {
-  tavern: [480,480], cellar: [480,585], street: [480,330], market: [720,330],
-  blacksmith: [720,200], temple: [240,330], village_gate: [480,160], forest_path: [480,45],
-};
+// 坐标（pos）、层（z）、没探明的门（doors）都由引擎给；这边只照着画，不猜拓扑、不自己排位。
 
 function mapXml(text) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-const MAP_DIR_OFFSET = {
-  north: { x: 0, y: -135 }, south: { x: 0, y: 135 },
-  east: { x: 250, y: 0 }, west: { x: -250, y: 0 },
-  up: { x: 0, y: -108 }, down: { x: 0, y: 108 },
-};
+const MAP_DIR_LABEL = { north: '北', south: '南', east: '东', west: '西', up: '上', down: '下' };
 
-// 八间老屋用固定坐标；GM 后来开的新房间按出口方向从邻居推出来，推不出来就排在下面。
-// 两个出口都从同一间屋通出去时，推出来的坐标会压在一起，得往外让一让。
-function spotFree(table, id, spot) {
-  for (const [other, room] of Object.entries(table)) {
-    if (other === id) continue;
-    if (Math.abs(room.x - spot.x) < 200 && Math.abs(room.y - spot.y) < 96) return false;
-  }
-  return true;
-}
-
-function layoutMap(roomsSpec) {
+// 世界包/存档给的房间表 → 画图用的表：x/y 取自 pos，z 取自 z。
+// 极旧的快照里没有 pos：只按数组顺序排成每行四间的整齐网格兜底，不猜出口方向。
+function mapTable(roomsSpec) {
   const table = Object.create(null);
-  const pending = [];
-  for (const room of roomsSpec ?? []) {
-    if (!room?.id) continue;
-    if (Object.hasOwn(mapPositions,room.id)) {
-      const [x,y] = mapPositions[room.id];
-      table[room.id] = { ...room, x, y, name:room.name || room.id, exits:room.exits ?? {} };
-    } else pending.push(room);
+  const list = Array.isArray(roomsSpec) ? roomsSpec.filter(r => r && r.id) : [];
+  const missing = [];
+  for (const r of list) {
+    const pos = Array.isArray(r.pos) && r.pos.length === 2 && Number.isFinite(r.pos[0]) && Number.isFinite(r.pos[1]) ? r.pos : null;
+    table[r.id] = {
+      name: r.name || r.id,
+      exits: r.exits ?? {},
+      doors: Array.isArray(r.doors) ? r.doors : [],
+      x: pos ? pos[0] : 0,
+      y: pos ? pos[1] : 0,
+      z: Number.isInteger(r.z) ? r.z : 0,
+    };
+    if (!pos) missing.push(r);
   }
-  if (!Object.keys(table).length && pending.length) {
-    const first = pending.shift();
-    table[first.id] = { ...first, name:first.name || first.id, exits:first.exits ?? {}, x:480, y:330 };
-  }
-  let guard = 0;
-  while (pending.length && guard++ < 24) {
-    for (let i = pending.length - 1; i >= 0; i--) {
-      const room = pending[i];
-      let spot = null;
-      let step = null;
-      for (const [dir, to] of Object.entries(room.exits ?? {})) {
-        const nb = table[to];
-        const off = MAP_DIR_OFFSET[dir];
-        if (!nb || !off) continue;
-        spot = { x: nb.x - off.x, y: nb.y - off.y };
-        step = { x: -off.x, y: -off.y };
-        break;
-      }
-      if (!spot) continue;
-      // 撞上了先往右边让，右边也满就顺着原方向继续外推。
-      for (let tries = 0; tries < 4 && !spotFree(table, room.id, spot); tries++) {
-        spot = { x: spot.x + 250, y: spot.y };
-      }
-      for (let tries = 0; tries < 4 && !spotFree(table, room.id, spot); tries++) {
-        spot = { x: spot.x, y: spot.y + step.y };
-      }
-      table[room.id] = { name: room.name || room.id, x: spot.x, y: spot.y, exits: room.exits ?? {} };
-      pending.splice(i, 1);
-    }
-  }
-  let row = 0;
-  for (const room of pending) {
-    table[room.id] = { name: room.name || room.id, x: 110 + (row % 3) * 215, y: 700 + Math.floor(row / 3) * 115, exits: room.exits ?? {} };
-    row += 1;
-  }
+  const offset = Object.keys(table).length - missing.length;
+  missing.forEach((r, i) => {
+    const n = offset + i;
+    table[r.id].x = 110 + (n % 4) * 230;
+    table[r.id].y = 110 + Math.floor(n / 4) * 130;
+  });
   return table;
 }
 
-// 楼层：沿 up / down 算每间房在哪一层，水平出口不换层。反向边也算，GM 新开的房间才好归层。
-const LAYER_STEP = { up: 1, down: -1 };
-const LAYER_PAD_TOP = 86;
-const LAYER_PAD_BOTTOM = 54;
-const LAYER_GAP = 66;
-
-function layerOf(table, start = Object.keys(table)[0]) {
+function layerOf(table) {
   const out = {};
-  for (const id of Object.keys(table)) out[id] = 0;
-  if (!table[start]) return out;
-  const back = {};
-  for (const [id, room] of Object.entries(table)) {
-    for (const [dir, to] of Object.entries(room?.exits ?? {})) {
-      if (!table[to]) continue;
-      (back[to] ??= []).push({ from: id, dir });
-    }
-  }
-  const seen = new Set([start]);
-  const queue = [start];
-  while (queue.length) {
-    const id = queue.shift();
-    const steps = [];
-    for (const [dir, to] of Object.entries(table[id]?.exits ?? {})) {
-      if (table[to]) steps.push({ to, delta: LAYER_STEP[dir] ?? 0 });
-    }
-    for (const edge of back[id] ?? []) steps.push({ to: edge.from, delta: -(LAYER_STEP[edge.dir] ?? 0) });
-    for (const { to, delta } of steps) {
-      if (seen.has(to)) continue;
-      seen.add(to);
-      out[to] = out[id] + delta;
-      queue.push(to);
-    }
-  }
+  for (const [id, room] of Object.entries(table)) out[id] = room.z ?? 0;
   return out;
 }
 
@@ -414,11 +345,9 @@ function layerLabel(n) {
   return k === 1 ? '地下一层' : k === 2 ? '地下二层' : '地下' + k + '层';
 }
 
-// 一层一张图：地面、地下一层各自单独画，层与层之间不拉长线，
-// 跨层的出口会显示方向和目标房间，点楼层按钮换层。
+// 一层一张图：楼层就是房间的 z。
 function mapFloors(table) {
-  const layer = layerOf(table);
-  return [...new Set(Object.values(layer))].sort((x, y) => y - x);
+  return [...new Set(Object.values(table).map(room => room.z ?? 0))].sort((x, y) => y - x);
 }
 
 // 罗盘：右上角一枚，替掉每条边上的“北/南”“西/东”。
@@ -453,9 +382,10 @@ function groundAnchor(table, layer, id) {
   return (layer[cur] ?? 0) === 0 ? cur : id;
 }
 
-// 一张图看全部：当前层画实，地面其余房间当淡底；地下房间顶掉它上面那间的位置。
-function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor } = {}) {
-  const table = layoutMap(roomsSpec);
+// 一层一张图：当前层画实，地面其余房间当淡底；地下房间顶掉它上面那间的位置。
+// 图层顺序从下到上：连线 → 没探明的门 → 房间框 → 跨层角标 / 玩家名字贴。
+function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash } = {}) {
+  const table = mapTable(roomsSpec);
   const layer = layerOf(table);
   const floors = mapFloors(table);
   const active = floors.includes(floor) ? floor : floors[0];
@@ -497,12 +427,17 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor } = {}
 
   const mutedOf = Object.fromEntries(shown.map(d => [d.id, d.muted]));
   const routes = [];
-  const nodes = [];
+  const doorsLayer = [];
+  const roomLayer = [];
+  const topLayer = [];
   const seenEdge = new Set();
+  const DOOR_EDGE = { north: [0, -31], south: [0, 31], east: [94, 0], west: [-94, 0] };
+
   for (const d of shown) {
     const { id, muted } = d;
     const track = table[id];
     const { x, y } = spots[id];
+
     for (const [direction, to] of Object.entries(track?.exits ?? {})) {
       if (!spots[to]) continue;
       if (mutedOf[to] !== muted) continue;
@@ -513,34 +448,98 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor } = {}
       const endPoint = spots[to];
       routes.push('<line x1="' + x + '" y1="' + y + '" x2="' + endPoint.x + '" y2="' + endPoint.y + '" stroke="#526761" stroke-width="' + (muted ? 1.4 : 2) + '"' + (muted ? ' stroke-opacity="0.32" stroke-dasharray="4 7"' : '') + '/>');
     }
+
+    // 没探明的门：从框边中点向外伸一小段虚线，末端一个 22x22 的虚线小方框，里面一个 ?。
+    // 竖直方向的门（up / down）看不出框边，画成虚线胶囊角标摆在框底下。
+    const doors = Array.isArray(track.doors) ? track.doors : [];
+    let northDoor = false;
+    let southDoor = false;
+    const vDoors = [];
+    for (const door of doors) {
+      const dir = door?.dir;
+      const label = door?.name || '门';
+      const tip = (MAP_DIR_LABEL[dir] ?? dir) + '：' + label;
+      if (DOOR_EDGE[dir]) {
+        if (dir === 'north') northDoor = true;
+        if (dir === 'south') southDoor = true;
+        let sx, sy, ex, ey, bx, by;
+        if (dir === 'north') { sx = x; sy = y - 31; ex = x; ey = y - 49; bx = x - 11; by = y - 71; }
+        else if (dir === 'south') { sx = x; sy = y + 31; ex = x; ey = y + 49; bx = x - 11; by = y + 49; }
+        else if (dir === 'east') { sx = x + 94; sy = y; ex = x + 112; ey = y; bx = x + 112; by = y - 11; }
+        else { sx = x - 94; sy = y; ex = x - 112; ey = y; bx = x - 134; by = y - 11; }
+        doorsLayer.push(
+          '<g class="wd-door" data-room="' + id + '" data-dir="' + dir + '"' + (muted ? ' opacity="0.5"' : '') + ' style="cursor:pointer">' +
+          '<title>' + mapXml(tip) + '</title>' +
+          '<line x1="' + sx + '" y1="' + sy + '" x2="' + ex + '" y2="' + ey + '" stroke="#8a7c62" stroke-width="2" stroke-dasharray="4 4"/>' +
+          '<rect x="' + bx + '" y="' + by + '" width="22" height="22" rx="6" fill="#fffdf6" stroke="#8a7c62" stroke-width="1.4" stroke-dasharray="3 3"/>' +
+          '<text x="' + (bx + 11) + '" y="' + (by + 16) + '" font-size="14" font-weight="700" fill="#8a7c62">?</text>' +
+          '</g>');
+      } else if (dir === 'up' || dir === 'down') {
+        vDoors.push({ dir, tip });
+      }
+    }
+
     const stairs = Object.entries(track?.exits ?? {})
       .filter(([dir, to]) => (dir === 'up' || dir === 'down') && table[to])
-      .map(([dir, to]) => (dir === 'up' ? '↑ ' : '↓ ') + table[to].name);
+      .map(([dir, to]) => {
+        const name = table[to].name;
+        const short = Array.from(name).length > 4 ? (dir === 'up' ? '上层' : '下层') : name;
+        const text = (dir === 'up' ? '↑ ' : '↓ ') + short;
+        const w = 18 + Array.from(text).length * 13;
+        return { dir, to, name, text, w };
+      });
     const here = id === currentRoom;
     const guests = people.filter(([, room]) => room === id).slice(0, 2);
+    // 北边有没探明的门时，名字贴要整个让到门的小方框（顶在 y-71）上方：18px 只让得开那条虚线，让不开方块。
+    const dy = northDoor ? 40 : 0;
     const markers = guests.map(([person], index) => {
-      // 名字贴挂在房间框上方，框里只留给房间名——窄框也不会把名字挤成「幽 ·）」
       const label = String(person).trim();
       const cx = x + (index - (guests.length - 1) / 2) * 84;
       const half = Array.from(label).length * 8;
       return '<g><title>' + mapXml(person) + '</title>' +
-        '<circle cx="' + (cx - half - 9) + '" cy="' + (y - 42) + '" r="4.5" fill="' + (index === 0 ? '#21746a' : '#ae5136') + '"' + (muted ? ' opacity="0.5"' : '') + '/>' +
-        '<text x="' + cx + '" y="' + (y - 36) + '" font-size="16">' + mapXml(label) + '</text></g>';
+        '<circle cx="' + (cx - half - 9) + '" cy="' + (y - 42 - dy) + '" r="4.5" fill="' + (index === 0 ? '#21746a' : '#ae5136') + '"' + (muted ? ' opacity="0.5"' : '') + '/>' +
+        '<text x="' + cx + '" y="' + (y - 36 - dy) + '" font-size="16">' + mapXml(label) + '</text></g>';
     });
-    nodes.push(
-      '<g data-room="' + id + '"' + (muted ? ' opacity="0.55"' : '') + '>',
+    roomLayer.push(
+      '<g class="wd-room' + (flash && flash.id === id ? ' wd-room-flash' : '') + '" data-room="' + id + '"' + (muted ? ' opacity="0.55"' : '') + '>',
       '<rect x="' + (x - 94) + '" y="' + (y - 31) + '" width="188" height="62" rx="12" fill="' + (muted ? '#f4f1e6' : (here ? '#fff1ca' : '#fffdf6')) + '" stroke="' + (muted ? '#bdb6a4' : (here ? '#b98a3c' : '#294744')) + '" stroke-width="' + (muted ? 1.2 : (here ? 4 : 1.5)) + '"' + (muted ? ' stroke-dasharray="5 5"' : '') + '/>',
       '<text x="' + x + '" y="' + (y + 8) + '" font-size="23" font-weight="600">' + mapXml(track.name) + '</text>',
-      ...markers,
-      ...stairs.map((line, i) => '<text x="' + x + '" y="' + (y + 52 + i * 22) + '" font-size="16" fill="#7d725e">' + mapXml(line) + '</text>'),
-      '</g>',
-    );
+      '</g>');
+
+    // 跨层角标：贴框底边外侧，胶囊形。点一下只换楼层看一眼，不消耗回合。
+    const totalW = stairs.reduce((sum, b) => sum + b.w, 0) + Math.max(0, stairs.length - 1) * 8;
+    let cursor = x - totalW / 2;
+    for (const { dir, to, name, text, w } of stairs) {
+      const bx = cursor;
+      cursor += w + 8;
+      const by = y + 38 + (southDoor ? 28 : 0);
+      topLayer.push(
+        '<g class="wd-stairs" data-goto="' + to + '"' + (muted ? ' opacity="0.6"' : '') + ' style="cursor:pointer">' +
+        '<title>' + mapXml((dir === 'up' ? '上楼：' : '下楼：') + name) + '</title>' +
+        '<rect x="' + bx + '" y="' + by + '" width="' + w + '" height="22" rx="11" fill="#fffdf6" stroke="#7d725e" stroke-width="1.4"/>' +
+        '<text x="' + (bx + w / 2) + '" y="' + (by + 15) + '" font-size="13" fill="#5b5343">' + mapXml(text) + '</text>' +
+        '</g>');
+    }
+
+    // 竖直方向的门（虚线角标），接在跨层角标下面
+    const vBase = y + 38 + (southDoor ? 28 : 0) + (stairs.length ? 26 : 0);
+    vDoors.forEach(({ dir, tip }, i) => {
+      const by = vBase + i * 24;
+      doorsLayer.push(
+        '<g class="wd-door" data-room="' + id + '" data-dir="' + dir + '"' + (muted ? ' opacity="0.5"' : '') + ' style="cursor:pointer">' +
+        '<title>' + mapXml(tip) + '</title>' +
+        '<rect x="' + (x - 24) + '" y="' + (by - 15) + '" width="48" height="22" rx="11" fill="#fffdf6" stroke="#8a7c62" stroke-width="1.4" stroke-dasharray="3 3"/>' +
+        '<text x="' + x + '" y="' + (by + 1) + '" font-size="13" fill="#8a7c62">' + (dir === 'up' ? '↑ ?' : '↓ ?') + '</text>' +
+        '</g>');
+    });
+
+    topLayer.push(...markers);
   }
 
   const width = (maxX - minX) + 320;
   const height = (maxY - minY) + 200;
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 ' + width + ' ' + height + '" width="100%" height="100%" role="img" aria-label="世界地图" text-anchor="middle" fill="#172f35">' +
-    routes.join('') + nodes.join('') + compassSvg(width - 56, 56, 24) + '</svg>';
+    routes.join('') + doorsLayer.join('') + roomLayer.join('') + topLayer.join('') + compassSvg(width - 56, 56, 24) + '</svg>';
 }
 
 let mapDialog = null;
@@ -703,8 +702,77 @@ function roomsFor(view, then) {
   return [];
 }
 
+// —— 世界地图上的门：确认气泡（贴在虚框旁边，不一点就交回合）——
+let doorAskEl = null;
+let doorAskOutside = null;
+let mapFlash = null;
+let mapSayTimer = null;
+
+function closeDoorAsk() {
+  if (doorAskOutside) { document.removeEventListener('pointerdown', doorAskOutside, true); doorAskOutside = null; }
+  if (doorAskEl) { doorAskEl.remove(); doorAskEl = null; }
+}
+
+// 把地图顶上那句「此处：…」临时改成提示，1.8 秒后自己变回去。
+function mapSay(text) {
+  const here = mapDialog?.querySelector('.wd-map-here');
+  if (!here) return;
+  const back = here.textContent;
+  here.textContent = text;
+  clearTimeout(mapSayTimer);
+  mapSayTimer = setTimeout(() => { if (here.isConnected) here.textContent = back; }, 1800);
+}
+
+function showDoorAsk(anchor, dir, name) {
+  closeDoorAsk();
+  const bubble = el('div', 'wd-door-ask');
+  const text = el('span', 'wd-door-ask-text', '推开「' + name + '」？');
+  const yes = el('button', 'wd-btn wd-door-ask-yes', '确认');
+  const no = el('button', 'wd-btn wd-door-ask-no', '算了');
+  yes.type = 'button';
+  no.type = 'button';
+  no.addEventListener('click', closeDoorAsk);
+  yes.addEventListener('click', async () => {
+    const match = latest?.match;
+    if (!match?.id) { closeDoorAsk(); return; }
+    yes.disabled = true;
+    text.textContent = '提交中…';
+    try {
+      await stageAction(match, { action: 'door-' + dir });
+      closeDoorAsk();
+    } catch (error) {
+      text.textContent = '没交上：' + (error?.message || error);
+      yes.disabled = false;
+    }
+  });
+  bubble.append(text, yes, no);
+  bubble.style.visibility = 'hidden';
+  document.body.append(bubble);
+  const box = bubble.getBoundingClientRect();
+  const part = (anchor?.querySelector?.('rect') ?? anchor)?.getBoundingClientRect?.();
+  if (part) {
+    let left = part.right + 10;
+    let top = part.top + part.height / 2 - box.height / 2;
+    if (left + box.width > window.innerWidth - 8) left = part.left - box.width - 10;
+    bubble.style.left = Math.max(8, Math.min(left, window.innerWidth - box.width - 8)) + 'px';
+    bubble.style.top = Math.max(8, Math.min(top, window.innerHeight - box.height - 8)) + 'px';
+  } else {
+    bubble.style.left = Math.max(8, (window.innerWidth - box.width) / 2) + 'px';
+    bubble.style.top = '120px';
+  }
+  bubble.style.visibility = '';
+  doorAskEl = bubble;
+  doorAskOutside = (event) => {
+    if (event.target === bubble || bubble.contains(event.target)) return;
+    if (event.target.closest?.('.wd-door')) return;
+    closeDoorAsk();
+  };
+  document.addEventListener('pointerdown', doorAskOutside, true);
+}
+
 function refreshMap() {
   if (!mapDialog) return;
+  if (doorAskEl) closeDoorAsk();
   const { scene, view } = latest;
   const players = Array.isArray(view.players) ? view.players : [];
   const currentRoom = scene.room?.id ?? players[view.current]?.room;
@@ -712,7 +780,7 @@ function refreshMap() {
     .filter(player => typeof player?.name === 'string' && player.room)
     .map(player => [player.name, player.room]));
   const spec = scene.worldRooms ?? scene.rooms ?? (scene.room ? [scene.room] : []);
-  const table = layoutMap(spec);
+  const table = mapTable(spec);
   const layer = layerOf(table);
   const floors = mapFloors(table);
   const hereLayer = layer[currentRoom] ?? 0;
@@ -725,7 +793,9 @@ function refreshMap() {
   if (bar) {
     bar.innerHTML = '';
     for (const n of floors) {
-      const btn = el('button', 'wd-map-floor' + (n === mapFloor ? ' is-on' : ''), layerLabel(n));
+      const doorCount = Object.values(table).filter(r => (r.z ?? 0) === n).reduce((sum, r) => sum + (r.doors?.length ?? 0), 0);
+      const layerText = layerLabel(n) + (doorCount ? ' · ' + doorCount + '扇未探明' : '');
+      const btn = el('button', 'wd-map-floor' + (n === mapFloor ? ' is-on' : ''), layerText);
       btn.type = 'button';
       const who = players.filter(player => player?.room && (layer[player.room] ?? 0) === n).map(player => player.name);
       if (who.length) btn.title = layerLabel(n) + '：' + who.join('、');
@@ -772,9 +842,38 @@ function refreshMap() {
   }
   if (floorsBar) floorsBar.hidden = false;
   here.textContent = '此处：' + roomName;
-  chart.innerHTML = renderMapFloor({ currentRoom, positions, rooms: spec, floor: mapFloor });
+  chart.innerHTML = renderMapFloor({ currentRoom, positions, rooms: spec, floor: mapFloor, flash: mapFlash });
+  // 没探明的门：不在你这间屋只提示；在你这间屋且轮到你，才弹确认气泡（不一点就交回合）。
+  chart.querySelectorAll('g.wd-door[data-room]').forEach(g => {
+    g.style.cursor = 'pointer';
+    g.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const roomId = g.getAttribute('data-room');
+      const dir = g.getAttribute('data-dir');
+      const me = players.find(p => p?.role === 'human');
+      if (!me || me.room !== roomId) { mapSay('那扇门不在你所在的房间。'); return; }
+      if (!isMyTurn()) { mapSay('现在轮到同伴走，等轮到你再去推门。'); return; }
+      const door = (table[roomId]?.doors ?? []).find(item => item.dir === dir);
+      showDoorAsk(g, dir, door?.name || '门');
+    });
+  });
+  // 跨层角标：只换楼层看一眼，不消耗回合；落到那层后给目标房间闪一下。
+  chart.querySelectorAll('g.wd-stairs[data-goto]').forEach(g => {
+    g.style.cursor = 'pointer';
+    g.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const to = g.getAttribute('data-goto');
+      if (!Object.hasOwn(layer, to)) return;
+      mapFloor = layer[to];
+      mapFlash = { id: to, at: Date.now() };
+      refreshMap();
+      setTimeout(() => {
+        if (mapFlash && mapFlash.id === to && mapDialog) { mapFlash = null; refreshMap(); }
+      }, 1500);
+    });
+  });
   // 点地图上的房间：下钻到那间屋的九宫格。
-  chart.querySelectorAll('g[data-room]').forEach(group => {
+  chart.querySelectorAll('g.wd-room[data-room]').forEach(group => {
     group.style.cursor = 'pointer';
     group.addEventListener('click', () => {
       mapFocus = group.getAttribute('data-room');
@@ -787,6 +886,7 @@ function refreshMap() {
 function closeMap() {
   if (!mapDialog) return;
   closeSpotFloat();
+  if (doorAskEl) closeDoorAsk();
   mapDialog.remove();
   mapDialog = null;
   mapMode = 'map';
@@ -842,6 +942,11 @@ function escClose(event) {
   if (spotFloat) {
     event.preventDefault();
     closeSpotFloat();
+    return;
+  }
+  if (doorAskEl) {
+    event.preventDefault();
+    closeDoorAsk();
     return;
   }
   if (mapDialog) {
