@@ -382,6 +382,52 @@ function groundAnchor(table, layer, id) {
   return (layer[cur] ?? 0) === 0 ? cur : id;
 }
 
+// 地图折叠的 UI 状态（纯前端，不进 view 契约）：
+//  - compactMode：左上 [全览 / 精简] 开关（精简 = 收掉所有无人分支、清空门的手动展开）
+//  - unfoldedDoorRooms：手动点开过 ?×N 的屋子
+//  - foldedBranches：手动 [-] 收起的无人死胡同分支（入口房间 id）
+const mapFoldState = { compactMode: false, foldAll: false, unfoldedDoorRooms: new Set(), foldedBranches: new Set() };
+
+// 找可折叠的死胡同分支：一条桥边（parent → R）背后那撮房间，
+// 满足「≥2 间、没有跨层出口、屋里没人」才能折。返回 [{ root: R, parent, members:Set }]。
+function branchCandidates(shown, table, occupied) {
+  const vis = shown.filter(d => !d.muted).map(d => d.id);
+  const visSet = new Set(vis);
+  const adj = new Map(vis.map(id => [id, new Set()]));
+  for (const id of vis) {
+    for (const [dir, to] of Object.entries(table[id]?.exits ?? {})) {
+      if (to !== id && visSet.has(to)) { adj.get(id).add(to); adj.get(to).add(id); }
+    }
+  }
+  const crosses = id => Object.entries(table[id]?.exits ?? {}).some(([dir, to]) => (dir === 'up' || dir === 'down') && table[to]);
+  const out = [];
+  const seenPairs = new Set();
+  for (const id of vis) {
+    for (const nb of adj.get(id)) {
+      const key = id + '|' + nb;
+      if (seenPairs.has(key)) continue;
+      seenPairs.add(key); seenPairs.add(nb + '|' + id);
+      const comp = new Set([nb]);
+      const queue = [nb];
+      while (queue.length) {
+        const cur = queue.shift();
+        for (const nxt of adj.get(cur)) {
+          if (cur === nb && nxt === id) continue;
+          if (comp.has(nxt)) continue;
+          comp.add(nxt); queue.push(nxt);
+        }
+      }
+      if (comp.has(id)) continue;      // 不是桥，还有别的路
+      if (comp.size < 2) continue;     // 单间不折
+      let ok = true;
+      for (const m of comp) { if (crosses(m) || occupied.has(m)) { ok = false; break; } }
+      if (!ok) continue;
+      out.push({ root: nb, parent: id, members: comp });
+    }
+  }
+  return out;
+}
+
 // 一层一张图：当前层画实，地面其余房间当淡底；地下房间顶掉它上面那间的位置。
 // 图层顺序从下到上：连线 → 没探明的门 → 房间框 → 跨层角标 / 玩家名字贴。
 function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash } = {}) {
@@ -426,6 +472,33 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash
   for (const [id, p] of Object.entries(pts)) spots[id] = { x: p.x + offX, y: p.y + offY };
 
   const mutedOf = Object.fromEntries(shown.map(d => [d.id, d.muted]));
+  // —— 折叠：死胡同分支（没人、没跨层出口、≥2 间）。有人进去就自动解开。——
+  const occupied = new Set(Object.values(positions ?? {}).filter(Boolean));
+  const cands = branchCandidates(shown, table, occupied);
+  const candRootSet = new Set(cands.map(c => c.root));
+  for (const root of [...mapFoldState.foldedBranches]) if (!candRootSet.has(root)) mapFoldState.foldedBranches.delete(root);
+  cands.sort((a, b) => b.members.size - a.members.size);
+  const outerCands = [];
+  const outerUsed = new Set();
+  for (const c of cands) {
+    if ([...c.members].some(m => outerUsed.has(m))) continue;
+    outerCands.push(c);
+    for (const m of c.members) outerUsed.add(m);
+  }
+  if (mapFoldState.foldAll) {
+    for (const c of outerCands) mapFoldState.foldedBranches.add(c.root);
+    mapFoldState.foldAll = false;
+  }
+  const folded = [];
+  const foldedMembers = new Set();
+  for (const c of cands) {
+    if (!mapFoldState.foldedBranches.has(c.root)) continue;
+    if (foldedMembers.has(c.root) || [...c.members].some(m => foldedMembers.has(m))) continue;
+    folded.push(c);
+    for (const m of c.members) foldedMembers.add(m);
+  }
+  const visible = shown.filter(d => !foldedMembers.has(d.id));
+  const outerCandRoots = new Set(outerCands.map(c => c.root));
   const routes = [];
   const doorsLayer = [];
   const roomLayer = [];
@@ -433,13 +506,13 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash
   const seenEdge = new Set();
   const DOOR_EDGE = { north: [0, -31], south: [0, 31], east: [94, 0], west: [-94, 0] };
 
-  for (const d of shown) {
+  for (const d of visible) {
     const { id, muted } = d;
     const track = table[id];
     const { x, y } = spots[id];
 
     for (const [direction, to] of Object.entries(track?.exits ?? {})) {
-      if (!spots[to]) continue;
+      if (!spots[to] || foldedMembers.has(to)) continue;
       if (mutedOf[to] !== muted) continue;
       if (!['north', 'south', 'east', 'west'].includes(direction)) continue;
       const key = [id, to].sort().join('|');
@@ -455,7 +528,19 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash
     let northDoor = false;
     let southDoor = false;
     const vDoors = [];
-    for (const door of doors) {
+    const foldDoors = !muted && doors.length > 0 && !occupied.has(id) && !mapFoldState.unfoldedDoorRooms.has(id);
+    if (foldDoors) {
+      const tip = doors.map(d => (MAP_DIR_LABEL[d?.dir] ?? d?.dir ?? '') + '：' + (d?.name || '门')).join(' / ');
+      const label = '? ×' + doors.length;
+      const cw = 16 + Array.from(label).length * 10;
+      topLayer.push(
+        '<g class="map-door-cluster" data-room="' + id + '" style="cursor:pointer">' +
+        '<title>' + mapXml(tip) + '（点一下展开）</title>' +
+        '<rect x="' + (x + 94 - cw) + '" y="' + (y - 31 - 12) + '" width="' + cw + '" height="18" rx="9" fill="#fffdf6" stroke="#8a7c62" stroke-width="1.3" stroke-dasharray="3 3"/>' +
+        '<text x="' + (x + 94 - cw / 2) + '" y="' + (y - 31 + 1) + '" font-size="12" fill="#8a7c62">' + mapXml(label) + '</text>' +
+        '</g>');
+    }
+    for (const door of (foldDoors ? [] : doors)) {
       const dir = door?.dir;
       const label = door?.name || '门';
       const tip = (MAP_DIR_LABEL[dir] ?? dir) + '：' + label;
@@ -534,6 +619,31 @@ function renderMapFloor({ currentRoom, positions, rooms: roomsSpec, floor, flash
     });
 
     topLayer.push(...markers);
+
+    // 展开态：可折叠分支的入口挂一颗小小 [-]（点一下收起这一支）。
+    if (!muted && outerCandRoots.has(id)) {
+      topLayer.push(
+        '<g class="map-branch-toggle" data-root="' + id + '" style="cursor:pointer">' +
+        '<title>收起这一支（房间里没人时可折）</title>' +
+        '<rect x="' + (x - 94) + '" y="' + (y - 31 - 10) + '" width="16" height="16" rx="4" fill="#fffdf6" stroke="#526761" stroke-width="1.2"/>' +
+        '<text x="' + (x - 86) + '" y="' + (y - 31 + 2) + '" font-size="14" font-weight="700" fill="#526761">−</text>' +
+        '</g>');
+    }
+  }
+
+  // 折叠态：原入口位置只留一枚 +N 间 的虚线胶囊。
+  for (const c of folded) {
+    const p = spots[c.root];
+    let doorSum = 0;
+    for (const m of c.members) doorSum += (table[m]?.doors?.length ?? 0);
+    const label = '+' + c.members.size + ' 间' + (doorSum ? ' · ?×' + doorSum : '');
+    const cw = 22 + Array.from(label).length * 13;
+    topLayer.push(
+      '<g class="map-branch-pill" data-root="' + c.root + '" style="cursor:pointer">' +
+      '<title>展开这一支（' + c.members.size + ' 间）</title>' +
+      '<rect x="' + (p.x - cw / 2) + '" y="' + (p.y - 13) + '" width="' + cw + '" height="26" rx="13" fill="#fffdf6" stroke="#8a7c62" stroke-width="1.4" stroke-dasharray="4 4"/>' +
+      '<text x="' + p.x + '" y="' + (p.y + 5) + '" font-size="14" fill="#5b5343">' + mapXml(label) + '</text>' +
+      '</g>');
   }
 
   const width = (maxX - minX) + 320;
@@ -805,6 +915,24 @@ function refreshMap() {
     }
   }
 
+  const modeBar = mapDialog.querySelector('.wd-map-modebar');
+  if (modeBar) {
+    modeBar.replaceChildren();
+    modeBar.append(el('span', 'wd-map-mode-cap', '显示'));
+    for (const on of [false, true]) {
+      const b = el('button', 'wd-map-mode' + (mapFoldState.compactMode === on ? ' is-on' : ''), on ? '精简' : '全览');
+      b.type = 'button';
+      b.title = on ? '收掉没人的死胡同分支和门' : '全部展开';
+      b.addEventListener('click', () => {
+        if (mapFoldState.compactMode === on) return;
+        mapFoldState.compactMode = on;
+        if (on) { mapFoldState.unfoldedDoorRooms.clear(); mapFoldState.foldAll = true; }
+        else { mapFoldState.foldedBranches.clear(); }
+        refreshMap();
+      });
+      modeBar.append(b);
+    }
+  }
   const here = mapDialog.querySelector('.wd-map-here');
   const chart = mapDialog.querySelector('.wd-map-chart');
   const floorsBar = mapDialog.querySelector('.wd-map-floors');
@@ -813,6 +941,7 @@ function refreshMap() {
 
   if (mapMode === 'layout') {
     if (floorsBar) floorsBar.hidden = true;
+    if (modeBar) modeBar.hidden = true;
     const rooms = roomsFor(view, () => { if (mapDialog && mapMode === 'layout') refreshMap(); });
     const zoneRoom = mapFocus || currentRoom;
     if (mapZoneRoom !== zoneRoom) { mapZone = null; mapZoneRoom = zoneRoom; }
@@ -841,8 +970,31 @@ function refreshMap() {
     return;
   }
   if (floorsBar) floorsBar.hidden = false;
+  if (modeBar) modeBar.hidden = false;
   here.textContent = '此处：' + roomName;
   chart.innerHTML = renderMapFloor({ currentRoom, positions, rooms: spec, floor: mapFloor, flash: mapFlash });
+  // 折起来的门（?×N）点开；收起分支的 [-] 与展开的胶囊。
+  chart.querySelectorAll('g.map-door-cluster[data-room]').forEach(g => {
+    g.addEventListener('click', (event) => {
+      event.stopPropagation();
+      mapFoldState.unfoldedDoorRooms.add(g.getAttribute('data-room'));
+      refreshMap();
+    });
+  });
+  chart.querySelectorAll('g.map-branch-toggle[data-root]').forEach(g => {
+    g.addEventListener('click', (event) => {
+      event.stopPropagation();
+      mapFoldState.foldedBranches.add(g.getAttribute('data-root'));
+      refreshMap();
+    });
+  });
+  chart.querySelectorAll('g.map-branch-pill[data-root]').forEach(g => {
+    g.addEventListener('click', (event) => {
+      event.stopPropagation();
+      mapFoldState.foldedBranches.delete(g.getAttribute('data-root'));
+      refreshMap();
+    });
+  });
   // 没探明的门：不在你这间屋只提示；在你这间屋且轮到你，才弹确认气泡（不一点就交回合）。
   chart.querySelectorAll('g.wd-door[data-room]').forEach(g => {
     g.style.cursor = 'pointer';
@@ -924,7 +1076,7 @@ function toggleMap() {
     });
     tabs.append(t);
   }
-  sheet.append(head, tabs, el('div', 'wd-map-floors'), el('div', 'wd-map-chart'));
+  sheet.append(head, tabs, el('div', 'wd-map-floors'), el('div', 'wd-map-modebar'), el('div', 'wd-map-chart'));
   makeDraggable(sheet, head, 'map');
   mask.append(sheet);
   mapDialog = mask;
@@ -1984,20 +2136,60 @@ function journalContent(scene, view) {
   body.append(intro);
 
   const quests = Array.isArray(scene.quests) ? scene.quests : [];
+  const qPhases = quests.length ? questPhases(quests) : null;
+  const journalLi = (q) => {
+    const mark = { done: '✓', failed: '✕', overturned: '⊘', open: q.pending ? '？' : '·' }[q.state] ?? '·';
+    const li = el('li', 'wd-quest-item wd-quest-' + (q.state || 'open') + (q.pending ? ' wd-quest-pending' : ''));
+    li.append(el('span', 'wd-quest-mark', mark), el('span', 'wd-quest-title', q.title ?? ''));
+    if (q.note) li.append(el('span', 'wd-quest-note', q.note));
+    else if (q.pending && q.candidates?.length) li.append(el('span', 'wd-quest-note', '线索对得上，裁判还没判：' + q.candidates.at(-1)));
+    return li;
+  };
   if (quests.length) {
     const box = el('section', 'wd-jr-sec');
-    const closed = quests.filter(q => q.state === 'done' || q.state === 'failed').length;
-    box.append(el('div', 'wd-sheet-tag', '任务 · ' + closed + '/' + quests.length));
-    const ul = el('ul', 'wd-quest-list');
-    for (const q of quests) {
-      const mark = { done: '✓', failed: '✕', overturned: '⊘', open: q.pending ? '？' : '·' }[q.state] ?? '·';
-      const li = el('li', 'wd-quest-item wd-quest-' + (q.state || 'open') + (q.pending ? ' wd-quest-pending' : ''));
-      li.append(el('span', 'wd-quest-mark', mark), el('span', 'wd-quest-title', q.title ?? ''));
-      if (q.note) li.append(el('span', 'wd-quest-note', q.note));
-      else if (q.pending && q.candidates?.length) li.append(el('span', 'wd-quest-note', '线索对得上，裁判还没判：' + q.candidates.at(-1)));
-      ul.append(li);
+    if (!qPhases) {
+      const closed = quests.filter(q => q.state === 'done' || q.state === 'failed').length;
+      box.append(el('div', 'wd-sheet-tag', '任务 · ' + closed + '/' + quests.length));
+      const ul = el('ul', 'wd-quest-list');
+      for (const q of quests) ul.append(journalLi(q));
+      box.append(ul);
+    } else {
+      const activeIdx = qPhases.findIndex(g => g.state === 'active');
+      const active = activeIdx >= 0 ? qPhases[activeIdx] : null;
+      const lockedCount = qPhases.filter(g => g.state === 'locked').length;
+      const tag = el('div', 'wd-sheet-tag', active
+        ? '任务 · ' + active.name + '（' + active.closed + '/' + active.total + '）'
+        : '任务 · 已全数结案');
+      if (active) tag.append(el('span', 'wd-phase-badge', '第 ' + (activeIdx + 1) + '/' + qPhases.length + ' 幕'));
+      box.append(tag);
+      if (lockedCount) box.append(el('div', 'wd-jr-line wd-phase-sub', '后续还有 ' + lockedCount + ' 幕未展开'));
+      for (const g of qPhases) {
+        if (g.state === 'active') {
+          const det = document.createElement('details');
+          det.className = 'wd-phase-det is-active';
+          det.open = true;
+          const sm = document.createElement('summary');
+          sm.textContent = g.name + '（' + g.closed + '/' + g.total + '）';
+          det.append(sm);
+          const ul = el('ul', 'wd-quest-list');
+          for (const q of g.items) ul.append(journalLi(q));
+          det.append(ul);
+          box.append(det);
+        } else if (g.state === 'done') {
+          const det = document.createElement('details');
+          det.className = 'wd-phase-det is-done';
+          const sm = document.createElement('summary');
+          sm.textContent = '✓ ' + g.name + '（' + g.closed + '/' + g.total + ' 已结）';
+          det.append(sm);
+          const ul = el('ul', 'wd-quest-list');
+          for (const q of g.items) ul.append(journalLi(q));
+          det.append(ul);
+          box.append(det);
+        } else {
+          box.append(el('div', 'wd-phase-locked', '🔒 ' + g.name + ' · 尚未推进至此幕'));
+        }
+      }
     }
-    box.append(ul);
     if (!view.finished && scene.questsAllClosed) box.append(el('p', 'wd-jr-text', '任务都清了——成也罢、败也罢。可以结算，也可以接着玩。'));
     body.append(box);
   }
@@ -2005,8 +2197,13 @@ function journalContent(scene, view) {
   {
     const clueLines = Object.entries(scene.flags ?? {}).map(([key, value]) => key + (value ? '：' + value : ''));
     const covered = line => quests.some(q => (q.evidence ?? []).some(word => word && line.includes(word)));
-    const waiting = quests.filter(q => q.state === 'open' && q.pending);
-    const dropped = quests.filter(q => q.state === 'overturned');
+    const unlockedQuests = qPhases ? qPhases.filter(g => g.state !== 'locked').flatMap(g => g.items) : quests;
+    const phaseTag = q => {
+      if (!qPhases || !q.phase) return '';
+      return '[' + q.phase.split(' · ')[0] + '] ';
+    };
+    const waiting = unlockedQuests.filter(q => q.state === 'open' && q.pending);
+    const dropped = unlockedQuests.filter(q => q.state === 'overturned');
     const stray = clueLines.filter(line => !covered(line)).slice(-4);
     if (waiting.length || dropped.length || stray.length) {
       const box = el('section', 'wd-jr-sec wd-loose');
@@ -2015,14 +2212,14 @@ function journalContent(scene, view) {
       for (const q of waiting) {
         const li = el('li', 'wd-quest-item wd-quest-pending');
         li.append(el('span', 'wd-quest-mark', '？'));
-        li.append(el('span', 'wd-quest-title', q.title ?? ''));
+        li.append(el('span', 'wd-quest-title', phaseTag(q) + (q.title ?? '')));
         li.append(el('span', 'wd-quest-note', '线索对得上，还没人拍板：' + ((q.candidates ?? []).at(-1) ?? '')));
         ul.append(li);
       }
       for (const q of dropped) {
         const li = el('li', 'wd-quest-item wd-quest-overturned');
         li.append(el('span', 'wd-quest-mark', '⊘'));
-        li.append(el('span', 'wd-quest-title', q.title ?? ''));
+        li.append(el('span', 'wd-quest-title', phaseTag(q) + (q.title ?? '')));
         if (q.note) li.append(el('span', 'wd-quest-note', q.note));
         ul.append(li);
       }
@@ -4157,6 +4354,29 @@ if (typeof window !== 'undefined') {
 }
 
 
+// 任务分幕：数组里带 phase 就按幕分组；状态判定与后端 buildTail 对齐
+// （done：该幕所有任务均非 open；active：第一个仍有 open 的幕；locked：之后的幕）。
+function questPhases(quests) {
+  const list = Array.isArray(quests) ? quests : [];
+  if (!list.some(q => q && q.phase)) return null;
+  const groups = [];
+  for (const q of list) {
+    const name = q.phase || '未分幕';
+    const last = groups[groups.length - 1];
+    if (last && last.name === name) last.items.push(q);
+    else groups.push({ name, items: [q] });
+  }
+  for (const g of groups) {
+    g.total = g.items.length;
+    g.closed = g.items.filter(q => (q.state || 'open') !== 'open').length;
+  }
+  const activeIdx = groups.findIndex(g => g.items.some(q => (q.state || 'open') === 'open'));
+  groups.forEach((g, i) => {
+    g.state = activeIdx === -1 ? 'done' : (i < activeIdx ? 'done' : (i === activeIdx ? 'active' : 'locked'));
+  });
+  return groups;
+}
+
 export // 开场卡：这局在哪儿、为什么在这儿、要弄清什么。漫游档不列目标。
 function briefCard(scene, view) {
   const sc = scene.scenario ?? {};
@@ -4174,23 +4394,52 @@ function briefCard(scene, view) {
   }
   const qs = scene.quests ?? [];
   if (qs.length) {
+    const groups = questPhases(qs);
     const fold = document.createElement('details');
     fold.className = 'wd-brief-goals';
     const sum = document.createElement('summary');
-    const closed = qs.filter(q => q.state === 'done' || q.state === 'failed').length;
-    sum.textContent = '要弄清的事（' + closed + '/' + qs.length + '）';
-    if (!(scene.history ?? []).length) fold.open = true;
-    fold.append(sum);
-    const list = document.createElement('ul');
     const marks = { done: '✓', failed: '✕', overturned: '↺', open: '·' };
-    for (const q of qs) {
-      const li = document.createElement('li');
+    if (!(scene.history ?? []).length) fold.open = true;
+    const briefLi = (q) => {
+      const li = el('li');
       li.className = 'is-' + (q.state || 'open');
       li.append(el('span', 'wd-brief-mark', marks[q.state] ?? '·'), document.createTextNode(q.title ?? ''));
       if (q.note) li.append(el('em', 'wd-brief-note', q.note));
-      list.append(li);
+      return li;
+    };
+    if (!groups) {
+      const closed = qs.filter(q => q.state === 'done' || q.state === 'failed').length;
+      sum.textContent = '要弄清的事（' + closed + '/' + qs.length + '）';
+      fold.append(sum);
+      const list = el('ul');
+      for (const q of qs) list.append(briefLi(q));
+      fold.append(list);
+    } else {
+      const active = groups.find((g) => g.state === 'active');
+      if (active) {
+        sum.textContent = '要弄清的事 · ' + active.name + '（' + active.closed + '/' + active.total + '）';
+        fold.append(sum);
+        for (const g of groups) {
+          if (g.state === 'done') {
+            fold.append(el('div', 'wd-phase-done', '✓ ' + g.name + '（已结案 ' + g.closed + '/' + g.total + '）'));
+          } else if (g.state === 'active') {
+            const blk = el('div', 'wd-phase-active');
+            blk.append(el('div', 'wd-phase-head', g.name));
+            const list = el('ul');
+            for (const q of g.items) list.append(briefLi(q));
+            blk.append(list);
+            fold.append(blk);
+          } else {
+            fold.append(el('div', 'wd-phase-locked', '🔒 ' + g.name + '（推进当前调查后解锁）'));
+          }
+        }
+      } else {
+        const closedAll = qs.filter(q => (q.state || 'open') !== 'open').length;
+        sum.textContent = '要弄清的事 · 已全数查明（' + closedAll + '/' + qs.length + '）';
+        fold.append(sum);
+        for (const g of groups) fold.append(el('div', 'wd-phase-done', '✓ ' + g.name + '（已结案 ' + g.closed + '/' + g.total + '）'));
+      }
     }
-    fold.append(list);
     box.append(fold);
   }
   return box;

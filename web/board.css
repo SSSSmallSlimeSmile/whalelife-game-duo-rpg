@@ -1906,3 +1906,23 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 .wd-room-flash > rect { animation: wd-room-flash 1.5s ease-out 1; }
 @keyframes wd-room-flash { 0%, 100% { stroke: #b98a3c; } 50% { stroke: #d6452b; stroke-width: 5; } }
 .wd-stairs:hover rect, .wd-door:hover rect { stroke: #b98a3c; }
+
+/* 任务分幕：开场卡与日志里的幕级分层 */
+.wd-phase-done { font-size: 12.5px; color: #7d725e; opacity: .65; padding: 2px 0; }
+.wd-phase-active { border-left: 2px solid #b98a3c; background: #fbf6e6; padding: 4px 8px 4px 10px; border-radius: 0 6px 6px 0; margin: 4px 0; }
+.wd-phase-head { font-size: 12.5px; font-weight: 700; color: #7a6a3c; margin-bottom: 2px; }
+.wd-phase-locked { font-size: 12.5px; color: #8a7c62; padding: 2px 0; }
+.wd-phase-badge { margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #f1ead2; color: #7a6a3c; border: 1px solid #d9d2be; }
+.wd-phase-sub { font-size: 12px; color: #8a7c62; }
+.wd-phase-det { margin: 4px 0; }
+.wd-phase-det > summary { cursor: pointer; font-size: 13px; color: #5b5343; padding: 2px 0; }
+.wd-phase-det.is-active { border-left: 2px solid #b98a3c; padding-left: 8px; }
+.wd-phase-det.is-active > summary { font-weight: 700; color: #7a6a3c; }
+.wd-phase-det.is-done > summary { color: #7d725e; }
+/* 地图显示开关 全览 / 精简 */
+.wd-map-modebar { display: flex; align-items: center; gap: .35rem; margin: -.2rem 0 .5rem; }
+.wd-map-modebar[hidden] { display: none; }
+.wd-map-mode-cap { font-size: 12px; color: #8a7c62; }
+.wd-map-mode { appearance: none; padding: 3px 12px; border-radius: 999px; border: 1px solid #d9d2be; background: #fffdf6; color: #526761; font: inherit; font-size: 13px; cursor: pointer; }
+.wd-map-mode.is-on { background: #294744; color: #fffdf6; border-color: #294744; }
+.map-door-cluster:hover rect, .map-branch-toggle:hover rect, .map-branch-pill:hover rect { stroke: #b98a3c; }
