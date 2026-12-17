@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { GM_HELP, act, artWorld, bot, configuredWorldId, lobbySettings, modelActions, modelView, newGame, readGameConfig, recordArt, view, worldOf } from './src/engine.mjs';
 import { validateScenario, saveScenario, deleteScenario } from './src/scenarios.mjs';
 import { deleteWorld, listWorlds, loadWorld } from './src/worlds.mjs';
@@ -14,7 +14,7 @@ import { toEnglishPhrase } from './src/translate.mjs';
 import { voiceProviders, voiceSay } from './src/voice.mjs';
 import {
   ART_LIGHTING, ART_STYLES, DEFAULT_LIGHTING, DEFAULT_STYLE, DEFAULT_VISUALS,
-  backgroundPrompt, buildVisualPrompt, drawImage, faceMood, geminiProviders, IP_WORKFLOW,
+  backgroundPrompt, buildVisualPrompt, drawImage, faceMood, geminiProviders, IP_WORKFLOW, resolvedLight,
   FRAMES, isPortraitSubject, namedPlayers, PARTIES, playerCard, readVisuals, roleOf, roomIds, SHOTS, workflowFile, writeVisuals,
 } from './src/visuals.mjs';
 import {
@@ -53,6 +53,8 @@ const PERSONA_MAX = 20000;
 type WorldArt = ReturnType<typeof worldOf>['worldArt'];
 
 // 局内底图使用开桌时的三段房间描述，画风和手选光影仍按本次设置。
+const hash8 = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 8);
+
 function tableBackground(room: string, worldArt: WorldArt, style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING) {
   const roomArt = worldArt.rooms?.[room];
   // 换了世界，房间名也可能对不上——这时候别硬画酒馆，直接报清楚。
@@ -60,8 +62,8 @@ function tableBackground(room: string, worldArt: WorldArt, style = DEFAULT_STYLE
   const { art, light } = roomArt;
   const prefix = (ART_STYLES[style] ?? ART_STYLES[DEFAULT_STYLE]).prefix;
   const selected = ART_LIGHTING[lighting]?.text;
-  if (style === 'anireal') {
-    return [prefix, art[0], art[1], selected || art[2], 'The room stands empty, with no people and no lettering']
+  if (ART_STYLES[style]?.prose === true) {
+    return [prefix, art[0], art[1], selected || light || art[2], 'The room stands empty, with no people and no lettering']
       .join('. ');
   }
   return [prefix, SHOTS.scene.framing, worldArt.attireEra, ...art,
@@ -70,9 +72,9 @@ function tableBackground(room: string, worldArt: WorldArt, style = DEFAULT_STYLE
 
 function tablePrompt(params: Parameters<typeof buildVisualPrompt>[0], worldArt: WorldArt) {
   const visuals = { ...params.visuals, npcs: worldArt.npcs };
-  // 所有镜头的光影都在末尾。手选光影照旧，自动档使用本局保存的房间光影。
-  const light = (params.lighting ?? DEFAULT_LIGHTING) === 'auto' && worldArt.rooms[params.room ?? 'tavern']?.light;
-  const lighting = light ? 'daylight' : params.lighting;
+  // 所有镜头的光影都在末尾。手选光影照旧；自动档先读这间房自带的光（世界包 map.json 的 light），
+  // 读不到再回落 visuals 里那张旧表——别的世界的房间在旧表里查不到。
+  const roomLight = worldArt.rooms?.[params.room ?? 'tavern']?.light ?? '';
   // 出图跟着世界包走：别的世界的房间不在柳谷那八间表里，不能回落成酒馆。
   const roomArt = worldArt.rooms?.[params.room ?? '']?.art;
   const place = Array.isArray(roomArt) && roomArt.length ? roomArt.filter(Boolean).join('. ') : '';
@@ -84,15 +86,12 @@ function tablePrompt(params: Parameters<typeof buildVisualPrompt>[0], worldArt: 
     for (const [key, card] of Object.entries(visuals.players ?? {})) players[key] = { ...(card as any), attirePeriod: worldArt.attireEra };
     eraAware = { ...visuals, attireEra: worldArt.attireEra, players };
   }
-  let prompt = buildVisualPrompt({ ...params, visuals: eraAware, lighting, place });
-  if (light && prompt.endsWith(ART_LIGHTING.daylight.text)) {
-    prompt = prompt.slice(0, -ART_LIGHTING.daylight.text.length) + light;
-  }
+  let prompt = buildVisualPrompt({ ...params, visuals: eraAware, place, roomLight });
   // normalizeVisuals 会重置 era。只替换人像里由模板填入的时代，保留自定义短语。
   if (params.kind !== 'portrait' || params.noOutfit || worldArt.attireEra === DEFAULT_VISUALS.attireEra) return prompt;
   const card = playerCard(visuals, params.who, (params as any).seats);
   if ((card?.attire === 'auto' ? visuals.attireMode : card?.attire) === 'modern') return prompt;
-  const at = params.style === 'anireal' ? prompt.indexOf(DEFAULT_VISUALS.attireEra) : prompt.lastIndexOf(DEFAULT_VISUALS.attireEra);
+  const at = ART_STYLES[params.style]?.prose === true ? prompt.indexOf(DEFAULT_VISUALS.attireEra) : prompt.lastIndexOf(DEFAULT_VISUALS.attireEra);
   return at < 0 ? prompt : prompt.slice(0, at) + worldArt.attireEra + prompt.slice(at + DEFAULT_VISUALS.attireEra.length);
 }
 
@@ -989,9 +988,22 @@ export async function apply(ctx: any) {
     }
   }
 
+  // 出图失败的分类：前端靠它决定给不给那颗「改用云端画这张」。不自动切云。
+  function failCode(message: string): string {
+    const s = String(message ?? '');
+    if (/Gemini|云端/.test(s)) return 'cloud_failed';
+    if (/工作流/.test(s)) return 'workflow_missing';
+    if (/CUDA|CUBLAS|显存|out of memory/i.test(s)) return 'local_cuda';
+    if (/ComfyUI|8188|ECONNREFUSED|fetch failed/i.test(s)) return 'local_down';
+    if (/四分钟|超时|timeout/i.test(s)) return 'local_timeout';
+    if (/翻|英文/.test(s)) return 'translate_failed';
+    return 'failed';
+  }
+
   function status(job?: Job) {
     return {
       state: job?.state ?? 'none', error: job?.error ?? '', reused: job?.reused ?? false,
+      code: job?.state === 'failed' ? failCode(job.error) : '',
       ms: job ? (job.finished ?? Date.now()) - job.started : 0,
     };
   }
@@ -1157,6 +1169,7 @@ export async function apply(ctx: any) {
     // 刷新后若尚未重建盘面缓存，从本局存档的内存副本恢复画面资料。
     let world = artWorld(payload.artKey);
     const query = payload.query === true || payload.mode === 'status';
+    const cloudAvailable = geminiProviders().length > 0;
     if (!world && (!query || payload.room)) {
       const match = await matchOf(m);
       world = worldOf(match?.gameId === id && match.id === m ? match.state : undefined);
@@ -1174,7 +1187,7 @@ export async function apply(ctx: any) {
     if (query || existing?.state === 'running') {
       const result = status(existing);
       if (!existing || result.state === 'done') result.state = await exists(file) ? 'done' : 'none';
-      return { code: query ? 200 : 202, ...result, relPath, ...(!query && { url }) };
+      return { code: query ? 200 : 202, ...result, relPath, cloudAvailable, ...(!query && { url }) };
     }
     let room: URL | undefined;
     if (kind === 'scene' && payload.room != null) {
@@ -1185,12 +1198,25 @@ export async function apply(ctx: any) {
       }
     }
     const mood = kind === 'portrait' && faceMood(payload.mood, payload.custom);
-    const faces = mood ? who + '-' + mood + (shot.frame !== 'upper' ? '-' + shot.frame : '') : '';
+    // 表情缓存的键要跟着画面走：换画风 / 换光影 / 换衣服 / 换世界都不能拿回旧图。
+    // 哈希里用解析后的光影词（不是 "auto"），酒馆暖光和酒窖暗光才分得开。
+    let faces = '';
+    if (mood) {
+      const artNow = await readArtSettings();
+      // 跟 tablePrompt 用同一个房间默认值（它缺省按 tavern 算），免得缓存键和真正拼进提示词的光对不上。
+      const roomNow = String(payload.room ?? 'tavern');
+      const lightNow = resolvedLight(artNow.lighting, roomNow, world.worldArt?.rooms?.[roomNow]?.light ?? '');
+      faces = who + '-' + mood + (shot.frame !== 'upper' ? '-' + shot.frame : '') + '-' + hash8(JSON.stringify({
+        visuals: await readVisuals(dir), who, custom: String(payload.custom ?? ''),
+        frame: shot.frame, style: artNow.style, lighting: artNow.lighting, light: lightNow,
+        room: roomNow, noOutfit: payload.noOutfit === true, world: world.worldId ?? '',
+      }));
+    }
     // 重画：前端带一个 seedShift，给固定种子挪一格，绕开 ComfyUI 的「同 prompt 同种子直接返回旧图」；
     // 同时不走表情缓存，不然还是拿回同一张。
     const shiftRaw = Number(payload.seedShift ?? 0);
     const seedShift = Number.isInteger(shiftRaw) ? ((shiftRaw % 100000) + 100000) % 100000 : 0;
-    const cache = seedShift ? undefined : mood ? new URL('faces/' + faces + '.png', file) : payload.force === true ? undefined : room;
+    const cache = seedShift || payload.force === true ? undefined : mood ? new URL('faces/' + faces + '.png', file) : room;
     if ((kind === 'closeup' || (kind === 'scene' && payload.room == null)) && !String(payload.artPrompt ?? payload.prompt ?? '').trim()) {
       throw Error('这一轮裁判没给画面提示词，再走一步试试。');
     }
@@ -1200,13 +1226,15 @@ export async function apply(ctx: any) {
       if (await reuse(shot, payload.artKey, cache, job)) finish(job);
       else {
         // 入队时固定后端，等待本机显卡期间切换设置不能把本地任务转发到云端。
-        const art = await readArtSettings();
+        // 单次覆盖：本地这张失败了，玩家点「改用云端画这张」时这一单走云端，不改全局设置。
+        const artNow = await readArtSettings();
+        const art = payload.backend === 'cloud' ? { ...artNow, backend: 'cloud' } : artNow;
         enqueue(() => runArt(shot, { ...payload, seedShift }, cache, job, art, world.worldArt, room)).then(() => finish(job), error => finish(job, error));
       }
     } catch (error) {
       finish(job, error);
     }
-    return { code: job.state === 'running' ? 202 : 200, ...status(job), relPath, url };
+    return { code: job.state === 'running' ? 202 : 200, ...status(job), relPath, url, cloudAvailable };
   });
 
   // 列出这一局画过的所有图：刷新后仍能把往轮的图摆回来。

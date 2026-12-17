@@ -73,7 +73,7 @@ async function asPng(bytes, signal) {
 
 async function cloud({ art, kind, prompt, referencePrompt, signal }, ref, request) {
   const providers = geminiProviders();
-  const provider = art.provider ? providers.find(p => p.id === art.provider) : providers[0];
+  const provider = (art.provider && providers.find(p => p.id === art.provider)) || providers[0];
   if (!provider) throw Error('宿主没有可用的 Gemini 连接，请检查模型服务');
   const connection = resolveModel(provider.modelId);
   if (connection.id !== provider.modelId || !connection.key) throw Error('请检查宿主 Gemini 连接和密钥');

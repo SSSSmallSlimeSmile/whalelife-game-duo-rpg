@@ -201,6 +201,7 @@ export const ART_STYLES = {
   },
   anireal: {
     label: 'Anireal 胶片',
+    prose: true,
     prefix: 'A cinematic anime film still, painted with semi-realistic detail, rich painterly texture',
     negative: 'photorealistic, 3d render, cgi, live action, plastic skin, waxy skin, flat color, retro anime, 90s anime, oversaturated',
   },
@@ -233,11 +234,15 @@ const AUTO_LIGHT = {
   village_gate: 'soft natural daylight',
   forest_path: 'dappled forest light, green shade',
 };
-function lightOf(lighting, room) {
+// 光影：手选档位优先；自动档先看这一局这间房自带的光（世界包 map.json 的 light），
+// 读不到才回落柳谷那张旧表——别的世界的房间在这张表里查不到。
+function lightOf(lighting, room, roomLight) {
   const def = ART_LIGHTING[lighting];
   if (def && def.text) return def.text;
-  return AUTO_LIGHT[room] ?? 'soft natural daylight';
+  const own = String(roomLight ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
+  return own || AUTO_LIGHT[room] || 'soft natural daylight';
 }
+export function resolvedLight(lighting, room, roomLight) { return lightOf(lighting, room, roomLight); }
 const moods = new Map([
   ['smile', 'soft warm smile, eyes crinkled'],
   ['gaze', 'steady quiet gaze at the viewer'],
@@ -341,15 +346,15 @@ const ROOM_ART = {
   ],
 };
 
-export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING } = {}) {
+export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, roomLight = '' } = {}) {
   if (!roomIds.includes(room)) throw Error('房间不对');
   const prefix = (ART_STYLES[style] ?? ART_STYLES[DEFAULT_STYLE]).prefix;
   const art = ROOM_ART[room];
-  const light = lightOf(lighting, room);
+  const light = lightOf(lighting, room, roomLight);
   const scrub = s => String(s ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
   // anireal 走三段式散文：地点 / 陈设 / 光影，句号断开；指定光影时整段替换第三段。
-  if (style === 'anireal') {
-    const third = lighting === 'auto' ? art[2] : light;
+  if (ART_STYLES[style]?.prose === true) {
+    const third = lighting === 'auto' ? (light || art[2]) : light;
     return [prefix, art[0], art[1], third, 'The room stands empty, with no people and no lettering']
       .map(scrub).filter(Boolean).join('. ').replace(/\.\s*\./g, '.').trim();
   }
@@ -359,14 +364,14 @@ export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAU
     .map(scrub).filter(Boolean).join(', ');
 }
 
-export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {} }) {
+export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {}, roomLight = '' }) {
   if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头类型不对');
   // 旧存档和旧前端还叫 duo，一律并到 group：多人同框，不预设性别构成。
   const shot = kind === 'duo' ? 'group' : kind;
-  const prose = style === 'anireal';
+  const prose = ART_STYLES[style]?.prose === true;
   const cards = normalizeVisuals(visuals);
   const prefix = (ART_STYLES[style] ?? ART_STYLES[DEFAULT_STYLE]).prefix;
-  const light = lightOf(lighting, room);
+  const light = lightOf(lighting, room, roomLight);
   const frameText = (FRAMES[frame] ?? FRAMES.upper).text;
   // 世界包为这间屋带来了自己的英文画面就优先用；柳谷那八间仍走写死的表，别把太空站画成酒馆。
   const where = place || locations.get(room) || locations.get('tavern');

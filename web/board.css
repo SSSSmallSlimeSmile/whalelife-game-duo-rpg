@@ -1951,3 +1951,6 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
   overflow-y: auto;
   padding: 7px 10px;
 }
+
+/* 本地出图失败才露的「改用云端画这张」 */
+.wd-art-cloud { margin-left: 8px; }

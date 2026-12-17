@@ -2598,6 +2598,15 @@ function artBox(scene, view, match) {
   const redraw = el('button', 'wd-btn', '重画场景');
   redraw.type = 'button';
   redraw.onclick = () => run({ m, round: S.r, kind: 'scene', force: true });
+  // 本地出图失败才露的一颗按钮：这一张改用云端画（宿主配了 Gemini 才有）。不自动切云。
+  let lastFailedShot = null;
+  const cloudBtn = el('button', 'wd-btn wd-art-cloud', '改用云端画这张');
+  cloudBtn.type = 'button';
+  cloudBtn.style.display = 'none';
+  cloudBtn.onclick = () => {
+    cloudBtn.style.display = 'none';
+    if (lastFailedShot) run(lastFailedShot, false, { backend: 'cloud' });
+  };
   options.append(party, castBox, who, frame, mood, tip, custom, noOutfit, submit, redraw);
   // 这台机器没配出图（缺工作流 / ComfyUI 没起 / 云端没配 Gemini），按钮就别让人点了。
   // 探测会失败就当能用——真点下去那一层还会再报一次，不吞错。
@@ -2802,7 +2811,7 @@ function artBox(scene, view, match) {
     } catch { /* 列不出来就算了，按钮照样能画 */ }
   }
 
-  async function run(input, query = false) {
+  async function run(input, query = false, extra = null) {
     // 轮询沿用提交时的构图和名单，不重新读取已切换的下拉框。
     const shot = input.kind === 'portrait' ? { ...input, frame: input.frame ?? shotFrame() }
       : input.kind === 'group' && !input.party ? { ...input, party: party.value, cast: castNow(), who: castNow().join('+') }
@@ -2815,12 +2824,14 @@ function artBox(scene, view, match) {
     const here = () => !disposed && currentArt?.box === box;
     if (!query) {
       busy.add(key);
+      cloudBtn.style.display = 'none';
       if (here()) note.textContent = '正在提交…';
       paint();
     }
     try {
       const data = await postGame('art', query ? { ...shot, query: true } : {
         ...shot, artKey: S.scene.artKey, room: S.scene.room?.id, ...(seedShift ? { seedShift } : {}),
+        ...(extra?.backend ? { backend: extra.backend, force: true } : {}),
         ...(shot.kind === 'scene' || shot.kind === 'closeup'
           ? { prompt: S.scene.artPrompt ?? '' }
           : mood.value === MOOD_CUSTOM
@@ -2839,8 +2850,16 @@ function artBox(scene, view, match) {
         }
       } else {
         const active = busy.delete(key);
-        if (data.state === 'failed' && here()) note.textContent = data.error;
+        if (data.state === 'failed' && here()) {
+          note.textContent = data.error;
+          // 本地挂了才给这条出路；云端自己失败、翻译失败之类不给。
+          if (data.cloudAvailable && /^(local_|workflow_)/.test(data.code || '')) {
+            lastFailedShot = shot;
+            cloudBtn.style.display = '';
+          }
+        }
         if (data.state === 'done') {
+          cloudBtn.style.display = 'none';
           if (active && here()) {
             note.textContent = data.reused ? (shot.kind === 'scene' ? '已沿用房间底图' : '已沿用本局画像') : '画好了';
             lastDone = key;
@@ -2900,7 +2919,7 @@ function artBox(scene, view, match) {
     }
     run({ m, round: S.r, kind: open, ...(open === 'portrait' ? { who: who.value } : {}) });
   };
-  bar.append(note);
+  bar.append(note, cloudBtn);
   box.append(bar, options, gallery);
 
   currentArt = {

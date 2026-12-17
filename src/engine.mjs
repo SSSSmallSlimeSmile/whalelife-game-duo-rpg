@@ -1749,17 +1749,30 @@ function rollDice(notation, dc, bonus = 0) {
 
 // 插图提示词：单独的模型、单独的提示词，跟裁判那一路彻底分开。
 // 失败、超时、超时就返回空串——这一轮没画面可画，不让它拖垮结算。
+// 裁判那一路没给出画面词（模型空回、超时、回了个 NONE）时，引擎自己拼一句兜底：
+// 这间屋的三段画面 + 屋里有没有人。不让「这一轮没画面可画」变成死路。
+function fallbackArtPrompt(state) {
+  const roomId = state.players?.[0]?.room;
+  const art = state.worldArt?.rooms?.[roomId]?.art;
+  if (!Array.isArray(art) || !art.length) return '';
+  const here = (state.players ?? []).filter(p => p.room === roomId).length;
+  const who = here >= 2 ? 'two travellers stand together in the middle of the room'
+    : here === 1 ? 'a lone figure stands in the middle of the room' : '';
+  return [...art.map(s => String(s ?? '').trim()).filter(Boolean), who].filter(Boolean).join('. ');
+}
+
 async function drawFor(state, acts, scene) {
   try {
     const roomName = roomsOf(state)[state.players?.[0]?.room]?.name ?? '';
-    return await callDraw({
+    const out = await callDraw({
       scene: scene || state.narrative || '',
       acts: (acts ?? []).map(a => ({ name: a.name, label: a.label })),
       clock: state.clock ?? null,
       room: roomName,
     });
+    return out || fallbackArtPrompt(state);
   } catch {
-    return '';
+    return fallbackArtPrompt(state);
   }
 }
 
