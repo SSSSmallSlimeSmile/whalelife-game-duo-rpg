@@ -81,7 +81,10 @@ async function scanPlugins(root) {
             seen.add(key);
             tones.push(key);
           }
-          const base = String(vc.voice_name || '').trim();
+          // voice_name 可能带语气后缀（如 furina@auto）：toneBase 只取名字那一段，
+          // 不然前端拼 base + '@auto' 会拼出 furina@auto@auto。
+          const rawName = String(vc.voice_name || '').trim();
+          const base = (rawName ? rawName.split('@')[0] : String(vc.voices[0]?.name || '')).trim();
           if (tones.length && base) { one.tones = tones; one.toneBase = base; }
         }
       } catch { /* 没有 data/config.json 或不是音色库：没有语气这一说 */ }
