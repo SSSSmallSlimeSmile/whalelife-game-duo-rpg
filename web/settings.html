@@ -1029,6 +1029,8 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
       if (!res.ok || data?.ok === false) throw Error(data?.error || ('HTTP ' + res.status));
       if (data?.kind === 'browser') { browserSay(line); return; }
       if (data?.url) { await new window.Audio(data.url).play(); return; }
+      // 本机插件（如 GSV）：它在服务端自己排队念，返回只有 queued，没有 url。
+      if (data?.kind === 'plugin') return;
       throw Error('这条嗓子没有回音频');
     });
     return chain;
