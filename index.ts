@@ -583,17 +583,23 @@ export async function apply(ctx: any) {
     const list: string[] = Array.isArray(players[role]?.portraits) && players[role].portraits.length
       ? players[role].portraits.slice()
       : (players[role]?.portrait ? [players[role].portrait] : []);
+    // 每张图的备注（部位描述之类），按文件名记，重排不丢。
+    const notes: Record<string, string> = structuredClone(players[role]?.portraitNotes ?? {});
 
     const apply = async () => {
       if (list.length) { players[role].portraits = list.slice(); players[role].portrait = list[0]; }
       else { delete players[role].portraits; delete players[role].portrait; }
+      const kept: Record<string, string> = {};
+      for (const file of list) if (notes[file]) kept[file] = notes[file];
+      if (Object.keys(kept).length) players[role].portraitNotes = kept; else delete players[role].portraitNotes;
       await writeVisuals(dir, { players }, signal);
     };
     const reply = (extra: any = {}) => ({
-      who, portrait: list[0] ?? '', portraits: list.slice(), images: portraitViews(who, list), ...extra,
+      who, portrait: list[0] ?? '', portraits: list.slice(), images: portraitViews(who, list),
+      notes: list.map(file => notes[file] ?? ''), ...extra,
     });
 
-    if (!Object.hasOwn(payload, 'image') && !Object.hasOwn(payload, 'remove') && !Object.hasOwn(payload, 'cover')) return reply();
+    if (!['image', 'remove', 'cover', 'order', 'note'].some(key => Object.hasOwn(payload, key))) return reply();
 
     // 设为封面：把第 n 张挪到第一位（portrait 恒等于第一张，出图参考拿的就是它）
     if (Object.hasOwn(payload, 'cover')) {
@@ -606,6 +612,35 @@ export async function apply(ctx: any) {
         const back = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
         if (back.length !== list.length || back[0] !== list[0]) throw Error('封面没记上，去看看 visuals.json');
       }
+      return reply();
+    }
+
+    // 拖动排序：封面（第一张）不动；order 是全量排列，新顺序第 i 格取旧列表的第 order[i] 张
+    if (Object.hasOwn(payload, 'order')) {
+      const raw = payload.order;
+      if (!Array.isArray(raw) || raw.length !== list.length) throw Error('排序要给全所有图的编号');
+      const order: number[] = raw.map(Number);
+      const seen = new Set(order);
+      if (order.some(i => !Number.isInteger(i) || i < 0 || i >= list.length) || seen.size !== list.length) throw Error('排序的编号不对');
+      if (order[0] !== 0) throw Error('封面固定第一张，不能挪');
+      const next = order.map(i => list[i]);
+      list.length = 0;
+      list.push(...next);
+      await apply();
+      const backOrder = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
+      if (backOrder.length !== list.length || backOrder.some((f, i) => f !== list[i])) throw Error('新顺序没记上，去看看 visuals.json');
+      return reply();
+    }
+
+    // 改某张图的备注（部位描述）；text 为空就是删掉这条备注
+    if (Object.hasOwn(payload, 'note')) {
+      const n = Number(payload.note);
+      const text = String(payload.text ?? '').trim().slice(0, 120);
+      if (!Number.isInteger(n) || n < 0 || n >= list.length) throw Error('要改备注的形象图编号不对');
+      if (text) notes[list[n]] = text; else delete notes[list[n]];
+      await apply();
+      const backNote = (await readVisuals(dir)).players?.[role]?.portraitNotes ?? {};
+      if ((backNote[list[n]] ?? '') !== text) throw Error('备注没记上，去看看 visuals.json');
       return reply();
     }
 

@@ -93,7 +93,7 @@ const validAttireText = text => typeof text === 'string' && text.trim().length >
 const validLook = look => typeof look === 'string' && look.trim().length >= 10 && look.trim().length <= 400
   && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look);
 
-/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, portraits?: string[], seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
+/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, portraits?: string[], portraitNotes?: Record<string, string>, seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
 export function normalizeVisuals(raw) {
   const result = structuredClone(DEFAULT_VISUALS);
   if (['period', 'modern'].includes(raw?.attireMode)) result.attireMode = raw.attireMode;
@@ -120,6 +120,15 @@ export function normalizeVisuals(raw) {
     const uniq = [...new Set(shots)].slice(0, MAX_PORTRAITS);
     if (uniq.length) { card.portraits = uniq; card.portrait = uniq[0]; }
     else { delete card.portrait; delete card.portraits; }
+    // 每张形象图的备注（部位描述之类；为三视图 / 参考图 LoRA 留的），按文件名记，重排不丢。
+    const rawNotes = value.portraitNotes && typeof value.portraitNotes === 'object' ? value.portraitNotes : {};
+    const notes = {};
+    for (const file of uniq) {
+      const note = rawNotes[file];
+      if (typeof note === 'string' && note.trim()) notes[file] = note.trim().slice(0, 120);
+    }
+    if (Object.keys(notes).length) card.portraitNotes = notes;
+    else delete card.portraitNotes;
   }
   for (const [id, card] of Object.entries(result.npcs)) {
     const look = raw?.npcs?.[id]?.look;

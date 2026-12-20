@@ -103,7 +103,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .portraitAdd { flex: 1; width: 100%; min-height: 54px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1; font-weight: 300; color: var(--gold); background: transparent; border: 1px dashed var(--line); border-radius: 6px; }
   .portraitAdd:hover { border-color: var(--gold); background: rgba(168,134,63,.06); filter: none; }
   .portraitCoverWrap { position: relative; }
-  .portraitCover { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 5px; border: 1px solid var(--line); background: #efe9da; }
+  .portraitCover { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 5px; border: 1px solid var(--line); background: #efe9da; }
   .portraitCoverTag { position: absolute; left: 3px; bottom: 3px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: rgba(43,39,35,.72); color: #fff; letter-spacing: .04em; }
   .portraitOpen { padding: 2px 6px; font-size: 11px; line-height: 1.4; border-radius: 5px; border: 1px solid var(--line); background: #fff; color: var(--dim); text-align: center; }
   .portraitOpen:hover { color: var(--gold); border-color: var(--gold); filter: none; }
@@ -115,8 +115,16 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .pSheetHead button { padding: 3px 10px; font-size: 12px; }
   .pSheetGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 12px 4px; max-height: 52vh; overflow: auto; align-items: start; }
   .pCell { position: relative; display: flex; flex-direction: column; gap: 4px; }
-  .pCell img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #efe9da; display: block; }
+  .pCell img { width: 100%; height: auto; max-height: 260px; object-fit: contain; border-radius: 6px; border: 1px solid var(--line); background: #efe9da; display: block; -webkit-user-drag: none; }
   .pCell.isCover img { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(168,134,63,.25); }
+  .pCell.isSel img { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(168,134,63,.32); }
+  .pCell[draggable="true"] { cursor: grab; }
+  .pCell.dragging { opacity: .4; }
+  .pCell.dropOver img { border-color: var(--gold); border-style: dashed; }
+  .pCellNote { width: 100%; font-size: 11px; line-height: 1.4; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--dim); font-family: inherit; }
+  .pCellNote:focus { border-color: var(--gold); }
+  .pSheetToggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); white-space: nowrap; cursor: pointer; user-select: none; }
+  .pSheetToggle input { margin: 0; }
   .pCellTag { position: absolute; left: 4px; top: 4px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--gold); color: #fff; letter-spacing: .04em; }
   .pCellX { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; line-height: 16px; padding: 0; border-radius: 50%; font-size: 12px; background: rgba(255,255,255,.92); color: var(--bad); border: 1px solid currentColor; }
   .pCellBtn { padding: 2px 4px; font-size: 11px; line-height: 1.4; border-radius: 5px; border: 1px solid var(--line); background: #fff; color: var(--dim); }
@@ -609,6 +617,11 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   }
   // 「人物形象」区域：0 张是一个居中的 ＋，有图时第一张占满这块框；「展开」开浮窗挑封面 / 删图
   var pSheet = null, pSheetWho = '', pSheetBox = null;
+  // 浮窗里的交互状态：选中哪张（边缘高亮）、再点一次才出「设为封面」、备注开关、拖动中的编号
+  var pSheetSel = -1, pSheetArmed = false, pSheetNotesOn = false, pSheetDrag = -1, pSheetLastDrag = 0;
+  try { pSheetNotesOn = localStorage.getItem('duo-portrait-sheet-notes') === '1'; } catch (e) {}
+  function saveSheetNotesOn(v) { try { localStorage.setItem('duo-portrait-sheet-notes', v ? '1' : '0'); } catch (e) {} }
+  function portraitNotesOf(card) { return (card && card.portraitNotes && typeof card.portraitNotes === 'object') ? card.portraitNotes : {}; }
   function sheetPos() {
     try {
       var o = JSON.parse(localStorage.getItem('duo-portrait-sheet-pos') || 'null');
@@ -621,6 +634,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   function closePortraitSheet() {
     if (pSheet && pSheet.parentNode) pSheet.parentNode.removeChild(pSheet);
     pSheet = null; pSheetWho = ''; pSheetBox = null;
+    pSheetSel = -1; pSheetArmed = false; pSheetDrag = -1;
   }
   function dragPortraitSheet(sheet) {
     var head = sheet.querySelector('.pSheetHead');
@@ -650,6 +664,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     var who = pSheetWho;
     var card = (state.visuals && state.visuals.players && state.visuals.players[who]) || {};
     var list = portraitListOf(card);
+    var notes = portraitNotesOf(card);
     grid.innerHTML = '';
     if (!list.length) {
       var none = document.createElement('div');
@@ -658,24 +673,37 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       grid.appendChild(none);
       return;
     }
-    list.forEach(function (_, n) {
+    list.forEach(function (file, n) {
       var cell = document.createElement('div');
-      cell.className = 'pCell' + (n === 0 ? ' isCover' : '');
+      cell.className = 'pCell' + (n === 0 ? ' isCover' : '') + (n === pSheetSel ? ' isSel' : '');
       var img = document.createElement('img');
       img.src = portraitSrc(who, n);
       img.alt = (PLAYER_LABEL[who] || who) + ' 的形象图 ' + (n + 1);
+      img.draggable = false;
       cell.appendChild(img);
       if (n === 0) {
         var tag = document.createElement('span');
         tag.className = 'pCellTag';
         tag.textContent = '封面';
         cell.appendChild(tag);
-      } else {
+      }
+      // 点一下选中（边缘高亮），再点一下同一张，才出「设为封面」
+      if (n > 0) {
+        cell.style.cursor = 'pointer';
+        cell.onclick = function (ev) {
+          if (Date.now() - pSheetLastDrag < 250) return;
+          if (ev.target && ev.target.closest && ev.target.closest('button, input')) return;
+          if (pSheetSel === n) pSheetArmed = !pSheetArmed;
+          else { pSheetSel = n; pSheetArmed = false; }
+          paintSheetBody();
+        };
+      }
+      if (n > 0 && pSheetSel === n && pSheetArmed) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'pCellBtn';
         btn.textContent = '设为封面';
-        btn.onclick = function () { setCoverPortrait(who, n); };
+        btn.onclick = function (ev) { ev.stopPropagation(); setCoverPortrait(who, n); };
         cell.appendChild(btn);
       }
       var x = document.createElement('button');
@@ -683,8 +711,49 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       x.className = 'pCellX';
       x.title = '删掉这张';
       x.textContent = '\u00d7';
-      x.onclick = function () { removePortrait(who, n, pSheetBox); };
+      x.onclick = function (ev) { ev.stopPropagation(); removePortrait(who, n, pSheetBox); };
       cell.appendChild(x);
+      // 备注（部位描述）：开关打开才显示，改完回车或失焦就存
+      if (pSheetNotesOn) {
+        var ni = document.createElement('input');
+        ni.type = 'text';
+        ni.className = 'pCellNote';
+        ni.maxLength = 120;
+        ni.placeholder = (n === 0 ? '封面这张' : '第 ' + (n + 1) + ' 张') + '的备注（如：正面 / 左侧脸）';
+        ni.value = notes[file] || '';
+        ni.onclick = function (ev) { ev.stopPropagation(); };
+        ni.onkeydown = function (ev) { if (ev.key === 'Enter') ni.blur(); };
+        ni.onchange = function () { savePortraitNote(who, n, ni.value); };
+        cell.appendChild(ni);
+      }
+      // 拖动排序：封面固定第一张不能拖；其它互相拖
+      if (n > 0) {
+        cell.draggable = true;
+        cell.addEventListener('dragstart', function (ev) {
+          pSheetDrag = n;
+          pSheetLastDrag = Date.now();
+          cell.classList.add('dragging');
+          if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', String(n)); } catch (e) {} }
+        });
+        cell.addEventListener('dragend', function () { pSheetDrag = -1; pSheetLastDrag = Date.now(); cell.classList.remove('dragging'); });
+      }
+      cell.addEventListener('dragover', function (ev) {
+        if (pSheetDrag < 1 || n === 0 || n === pSheetDrag) return;
+        ev.preventDefault();
+        cell.classList.add('dropOver');
+      });
+      cell.addEventListener('dragleave', function () { cell.classList.remove('dropOver'); });
+      cell.addEventListener('drop', function (ev) {
+        if (pSheetDrag < 1 || n === 0 || n === pSheetDrag) return;
+        ev.preventDefault();
+        cell.classList.remove('dropOver');
+        var order = list.map(function (_, i) { return i; });
+        var moved = order.splice(pSheetDrag, 1)[0];
+        order.splice(n, 0, moved);
+        pSheetDrag = -1;
+        pSheetLastDrag = Date.now();
+        reorderPortraits(who, order);
+      });
       grid.appendChild(cell);
     });
   }
@@ -709,6 +778,16 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     close.onclick = closePortraitSheet;
     head.appendChild(title);
     head.appendChild(tip);
+    var noteLab = document.createElement('label');
+    noteLab.className = 'pSheetToggle';
+    noteLab.title = '每张形象图的备注（部位 / 角度描述），可以改';
+    var noteChk = document.createElement('input');
+    noteChk.type = 'checkbox';
+    noteChk.checked = pSheetNotesOn;
+    noteChk.onchange = function () { pSheetNotesOn = noteChk.checked; saveSheetNotesOn(pSheetNotesOn); paintSheetBody(); };
+    noteLab.appendChild(noteChk);
+    noteLab.appendChild(document.createTextNode('显示备注'));
+    head.appendChild(noteLab);
     head.appendChild(close);
     sheet.appendChild(head);
     var grid = document.createElement('div');
@@ -777,6 +856,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     if (pSheet && pSheetWho === name) paintSheetBody();
   }
   function setCoverPortrait(name, n) {
+    pSheetSel = -1; pSheetArmed = false;
     api('settings/portrait', { who: name, cover: n }).then(function (data) {
       rememberPortraits(name, data);
       if (pSheetBox && pSheetBox.parentNode) paintPortraits(pSheetBox, name, state.visuals.players[name]);
@@ -788,6 +868,39 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     if (!state.visuals.players[name]) state.visuals.players[name] = {};
     state.visuals.players[name].portraits = data.portraits || [];
     state.visuals.players[name].portrait = data.portrait || '';
+    if (Array.isArray(data.notes)) {
+      var map = {};
+      (data.portraits || []).forEach(function (file, i) { var t = String(data.notes[i] || '').trim(); if (t) map[file] = t; });
+      if (Object.keys(map).length) state.visuals.players[name].portraitNotes = map;
+      else delete state.visuals.players[name].portraitNotes;
+    }
+  }
+  function savePortraitNote(name, n, text) {
+    var card = state.visuals.players[name] || {};
+    var file = portraitListOf(card)[n] || '';
+    var prev = portraitNotesOf(card)[file] || '';
+    var next = String(text || '').trim().slice(0, 120);
+    if (next === prev) return;
+    api('settings/portrait', { who: name, note: n, text: next }).then(function (data) {
+      rememberPortraits(name, data);
+      note($('saveState'), (PLAYER_LABEL[name] || name) + ' 第 ' + (n + 1) + ' 张形象图的备注存好了', 'ok');
+    }).catch(function (error) {
+      note($('saveState'), '备注没存上：' + error.message, 'bad');
+      paintSheetBody();
+    });
+  }
+  function reorderPortraits(name, order) {
+    pSheetSel = -1; pSheetArmed = false;
+    var who = name;
+    api('settings/portrait', { who: name, order: order }).then(function (data) {
+      rememberPortraits(who, data);
+      if (pSheetBox && pSheetBox.parentNode) paintPortraits(pSheetBox, who, state.visuals.players[who]);
+      else paintSheetBody();
+      note($('saveState'), (PLAYER_LABEL[who] || who) + ' 的形象图换了个顺序', 'ok');
+    }).catch(function (error) {
+      note($('saveState'), '排序没成：' + error.message, 'bad');
+      paintSheetBody();
+    });
   }
   function removePortrait(name, n, box) {
     api('settings/portrait', { who: name, remove: n }).then(function (data) {
