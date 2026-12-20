@@ -803,10 +803,6 @@ function readClock(value, fallback = { day: 1, phase: '夜', weather: '雨' }) {
   return { day, phase, weather: weather.trim() };
 }
 
-function nextClock({ day, phase, weather }) {
-  const next = (CLOCK_PHASES.indexOf(phase) + 1) % CLOCK_PHASES.length;
-  return { day: next === 0 ? day + 1 : day, phase: CLOCK_PHASES[next], weather };
-}
 
 // ---------- GM 手记 ----------
 // 真人席可以临时当 GM：给东西、改血、改钱、记线索、让 NPC 说一句、补一段场面、自己开一间屋。
@@ -2463,7 +2459,7 @@ export async function act(previous, actionId, payload) {
       state.gmSceneLog = [];
     }
     state.scene = gm.scene;
-    state.clock = readClock(gm.clock, nextClock(state.clock));
+    state.clock = readClock(gm.clock, state.clock);
     state.npcLines = gm.npcLines;
     state.artPrompt = gm.draw?.trim() || fallbackArtPrompt(state);
     state.message = gm.recap || '这一轮结算完了。';
