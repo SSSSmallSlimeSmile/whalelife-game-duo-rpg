@@ -136,6 +136,13 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .uploadRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
   .uploadRow button { white-space: nowrap; flex: 0 0 auto; }
   .uploadRow .hint { flex: 1 1 12em; min-width: 0; }
+  /* 形象卡按钮排成两行：第一行三颗等宽主按钮，第二行是次要操作 + 提示 */
+  .uploadRow.uploadMain { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+  .uploadRow.uploadMain button { width: 100%; padding: 6px 4px; text-align: center; }
+  .uploadRow.uploadSub { margin-top: 6px; gap: 6px; }
+  .uploadRow.uploadSub button { padding: 2px 8px; font-size: 11px; line-height: 1.5; border-radius: 5px; }
+  .uploadRow.uploadSub .hint { font-size: 11px; }
+  .lkAllRow .lkPreLab { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   #result { margin-top: 16px; }
@@ -620,13 +627,14 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       pre.title = '读一个 .txt / .md 的人物设定文件；先摊开给你看，再选「直接写入」或「交给模型整理」';
       pre.onclick = function () { pfile.click(); };
       var upRow = document.createElement('div');
-      upRow.className = 'uploadRow';
+      upRow.className = 'uploadRow uploadMain';
       upRow.appendChild(up);
-      upRow.appendChild(rec);
       upRow.appendChild(pre);
-      upRow.appendChild(undo);
+      upRow.appendChild(rec);
       upRow.appendChild(file);
       upRow.appendChild(pfile);
+      var subRow = document.createElement('div');
+      subRow.className = 'uploadRow uploadSub';
       if (card.lookPreset) {
         var seePre = document.createElement('button');
         seePre.type = 'button';
@@ -634,19 +642,22 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
         seePre.textContent = '查看预设';
         seePre.title = '看／改已保存的形象预设原文';
         seePre.onclick = function () { openPresetSheet(name, look, card.lookPreset, upState); };
-        upRow.appendChild(seePre);
+        subRow.appendChild(seePre);
       }
-      upRow.appendChild(upState);
+      subRow.appendChild(undo);
+      subRow.appendChild(upState);
       wrap.appendChild(pbox);
       wrap.appendChild(col);
       box.appendChild(wrap);
       box.appendChild(upRow);
+      box.appendChild(subRow);
 
       box.appendChild(row('服装档', selectOf([['auto', '跟随默认'], ['period', '世界装'], ['modern', '现代装']], card.attire, 'attire', name)));
       box.appendChild(row('世界装', textOf(card.attirePeriod, 'attirePeriod', name)));
+      box.appendChild(row('现代装', textOf(card.attireModern, 'attireModern', name)));
       var mHint = document.createElement('div');
       mHint.className = 'hint';
-      mHint.textContent = '现代装写在形象预设里（单独一行「现代装：…」），上传预设文件时一并读进来。';
+      mHint.textContent = '现代装可以手填；识别形象图时模型也会顺手填进这一档，形象预设里单独一行「现代装：…」也会读到这里。空着就是没有现代装这一档。';
       box.appendChild(mHint);
       box.appendChild(row('种子', numberOf(card.seed, 'seed', name)));
       host.appendChild(box);
@@ -1169,6 +1180,20 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     var cnt = document.createElement('span');
     allRow.appendChild(allLab);
     allRow.appendChild(cnt);
+    var usePreset = true;
+    var presetText = card && typeof card.lookPreset === 'string' ? card.lookPreset.trim() : '';
+    if (presetText) {
+      var preLab = document.createElement('label');
+      preLab.className = 'lkPreLab';
+      preLab.title = '把已保存的形象预设一并交给模型当准绳（图只补它没写到的）；不勾就纯看这几张图';
+      var preChk = document.createElement('input');
+      preChk.type = 'checkbox';
+      preChk.checked = true;
+      preChk.onchange = function () { usePreset = preChk.checked; };
+      preLab.appendChild(preChk);
+      preLab.appendChild(document.createTextNode('带入形象预设'));
+      allRow.appendChild(preLab);
+    }
     body.appendChild(allRow);
     var grid = document.createElement('div');
     grid.className = 'lkPickGrid';
@@ -1227,7 +1252,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       btn.disabled = true;
       btn.textContent = '识别中…';
       note(stateEl, '模型在读 ' + indexes.length + ' 张图，几秒钟…');
-      api('settings/look-vision', { who: name, model: $('lookModel').value || '', indexes: indexes }).then(function (data) {
+      api('settings/look-vision', { who: name, model: $('lookModel').value || '', indexes: indexes, usePreset: usePreset }).then(function (data) {
         openLookPreview(name, look, btn, stateEl, data);
       }).catch(function (error) {
         note(stateEl, '识别没成：' + error.message, 'bad');
@@ -1386,6 +1411,15 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     ta.value = data.look;
     body.appendChild(lab1);
     body.appendChild(ta);
+    var labm = document.createElement('div');
+    labm.className = 'lkLabel';
+    labm.textContent = '现代装（英文，可改；空着就是没有这一档）';
+    var tm = document.createElement('textarea');
+    tm.className = 'lkText';
+    tm.value = data.modern || data.prevModern || '';
+    tm.placeholder = '模型没认出来可以自己填，如 long grey wool coat, dark trousers, worn boots';
+    body.appendChild(labm);
+    body.appendChild(tm);
     var notesIn = Array.isArray(data.notes) ? data.notes : [];
     var lab2 = document.createElement('div');
     lab2.className = 'lkLabel';
@@ -1431,6 +1465,11 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     write.onclick = function () {
       var text = ta.value.trim();
       if (!lookValid(text)) { note(hintEl, '外貌得是 10–400 字的英文短语', 'bad'); return; }
+      var modernOut = tm.value.replace(/\s+/g, ' ').trim();
+      if (modernOut && (modernOut.length < 3 || modernOut.length > 200 || !/[a-z]/i.test(modernOut) || /[^\x20-\x7e]/.test(modernOut))) {
+        note(hintEl, '现代装得是 3–200 字的英文短语，或者留空', 'bad');
+        return;
+      }
       var notesOut = [];
       notesIn.forEach(function (it, i) {
         if (it.has || !it.text) return;
@@ -1439,9 +1478,15 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
         notesOut.push({ n: it.n, text: it.text });
       });
       write.disabled = true;
-      api('settings/look-apply', { who: name, look: text, notes: notesOut, usedModel: data.usedModel || '' }).then(function (applied) {
+      api('settings/look-apply', { who: name, look: text, modern: modernOut, notes: notesOut, usedModel: data.usedModel || '' }).then(function (applied) {
         if (!state.visuals.players[name]) state.visuals.players[name] = {};
         state.visuals.players[name].look = applied.look;
+        if (typeof applied.modern === 'string') {
+          if (applied.modern) state.visuals.players[name].attireModern = applied.modern;
+          else delete state.visuals.players[name].attireModern;
+          var modInput = document.querySelector('#cards [data-field="attireModern"][data-who="' + name + '"]');
+          if (modInput) modInput.value = applied.modern || '';
+        }
         if (Array.isArray(applied.notes)) {
           var list = portraitListOf(state.visuals.players[name]);
           var map = {};

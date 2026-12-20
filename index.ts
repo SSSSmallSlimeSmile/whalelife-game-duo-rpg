@@ -721,13 +721,15 @@ export async function apply(ctx: any) {
   // 形象识别：让宿主的视觉模型读形象图，写成英文外貌短语 + 每张图的备注。
   // 分两步：look-vision 只回预览（不落盘），look-apply 才写进去（写前先让你看）。
   const LOOK_SYSTEM = [
-    '你读图写人物外貌，给 AI 绘图提示词用。',
-    '只看图里固定不变的外表：性别与年龄感、发型发长发色、刘海与挑染、瞳色、脸型五官、肤色、体型、胡须/痣/疤等显著特征、常驻神情。',
+    '你读图写人物外貌，给 AI 绘图提示词用；如果还给了「形象预设」文字，就跟图一起整理成同一份。',
+    '优先级：形象预设是准绳，形象参考图只是辅助——预设里写到的每一处（性别与年龄感、体型、发型、挑染位置、瞳色、脸型五官等）一律照预设，图只用来补预设没写到的特征；图文冲突时以预设为准。',
+    '只看固定不变的外表：性别与年龄感、发型发长发色、刘海与挑染、瞳色、脸型五官、肤色、体型、胡须/痣/疤等显著特征、常驻神情。',
     '以第一张（封面）为准判断性别、年龄感和体型；Q 版或三视图只参考发型、发色、挑染、瞳色这类固定特征，不要把 Q 版的幼态比例照搬过来。',
-    'look 不写衣服、配饰、姿势、背景、画风、画质、人名。',
-    '如果用户另外给了「形象预设」文字，就以预设为准：预设里写到的每一处（挑染位置、瞳色、发型、体型等）原样保留，不许改写成别的说法；图只用来补齐预设没写到的特征。',
+    'look 不写衣服、配饰、姿势、背景、画风、画质、人名；衣服另写进 modern。',
+    '给了「形象预设」时把预设和图合起来整理：预设写到的每一处（挑染位置、瞳色、发型、体型等）原样保留，不许改成别的说法；图里看得到而预设没写到的特征补进去；两者冲突时以预设为准；同一件事只写一遍，整理成一段通顺、不重复的英文逗号短语。',
+    'modern 写这个人的现代装（外套、上衣、下装、鞋），英文逗号短语，40–200 个字符。预设里有「现代装：…」那一行时，就把它逐字翻成英文当 modern，不许用图里的衣物替换；预设没写现代装，才从图里认；都看不出、或者不是现代衣物，就写空串。',
     '只输出一个 JSON 对象，不要代码块、不要解释、不要多余的字，格式：',
-    '{"look":"英文逗号分隔的外貌短语，30–55 个词，开头像 woman in her late twenties, ...","notes":["第一张图的备注","第二张图的备注"]}',
+    '{"look":"英文逗号分隔的外貌短语，30–55 个词，开头像 woman in her late twenties, ...","modern":"现代装的英文短语或空串","notes":["第一张图的备注","第二张图的备注"]}',
     'notes 与送来的图一一对应（送几张就几条），每条 2–12 个字，写这张图是什么角度 / 构图 / 形态，如「正面半身」「左侧脸」「背面全身」「三视图」「Q 版」；看不出来就写空串。',
   ].join('\n');
   const cleanLook = (text: string) => String(text ?? '')
@@ -811,14 +813,18 @@ export async function apply(ctx: any) {
       if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
     }
     if (!candidates.length) throw Error('宿主的模型服务里没有可用的聊天模型');
-    const preset = typeof card.lookPreset === 'string' ? card.lookPreset.trim() : '';
-    const askText = '看这几张图，写这个人的外貌短语和每张图的备注（' + send.length + ' 张，同一个人）。'
-      + (preset ? '\n\n这个人的形象预设（以此为准，逐字保留其中的细节，先用它，图只补它没提到的）：\n' + preset.slice(0, 1200) : '');
+    // 前端可以勾掉「带入形象预设」：usePreset === false 就不带预设，纯靠这几张图。
+    const preset = payload?.usePreset === false ? '' : (typeof card.lookPreset === 'string' ? card.lookPreset.trim() : '');
+    const askText = '看这几张图，写这个人的外貌短语、现代装和每张图的备注（' + send.length + ' 张，同一个人）。'
+      + (preset
+        ? '\n\n这个人的形象预设（最高优先级，先于上面的图；预设写到的每一处都照它原样保留，图只作辅助、补预设没写到的；包括「现代装：」那一行也照它翻成英文。冲突时以预设为准）：\n' + preset.slice(0, 1200)
+        : '');
     const messages = [
       { role: 'system', content: LOOK_SYSTEM },
       { role: 'user', content: [{ type: 'text', text: askText }, ...parts] },
     ];
     let look = '';
+    let modern = '';
     let used = '';
     let notes: string[] = [];
     const errors: string[] = [];
@@ -839,8 +845,10 @@ export async function apply(ctx: any) {
         const raw = String(data?.choices?.[0]?.message?.content ?? '');
         const parsed = jsonObjectIn(raw);
         let text: string;
+        let mod = '';
         if (parsed && typeof parsed.look === 'string') {
           text = cleanLook(parsed.look);
+          mod = typeof parsed.modern === 'string' ? cleanLook(parsed.modern) : '';
           notes = (Array.isArray(parsed.notes) ? parsed.notes : [])
             .map((x: any) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 120));
         } else {
@@ -851,8 +859,11 @@ export async function apply(ctx: any) {
           const cut = text.lastIndexOf(',', 395);
           text = text.slice(0, cut > 120 ? cut : 395).trim();
         }
+        if (mod.length > 200) mod = mod.slice(0, 200).trim();
+        if (mod && (mod.length < 3 || !/[a-z]/i.test(mod) || /[^\x20-\x7e]/.test(mod))) mod = '';
         if (text.length < 10 || text.length > 400 || !/[a-z]/i.test(text)) throw Error('回的这段不像英文外貌短语');
         look = text;
+        modern = mod;
         used = p.label || p.model;
         break;
       } catch (e: any) {
@@ -865,8 +876,8 @@ export async function apply(ctx: any) {
     // 只回预览，不落盘；等用户看过点「写入」才走 settings/look-apply。
     const oldNotes: Record<string, string> = card.portraitNotes ?? {};
     return {
-      who, look, usedModel: used, images: picked, usedPreset: !!preset,
-      prev: card.look ?? '',
+      who, look, modern, usedModel: used, images: picked, usedPreset: !!preset,
+      prev: card.look ?? '', prevModern: card.attireModern ?? '',
       notes: picked.map((n, i) => {
         const file = files[n];
         return { n, file, text: notes[i] ?? '', has: !!(oldNotes[file] && oldNotes[file].trim()) };
@@ -906,11 +917,23 @@ export async function apply(ctx: any) {
     for (const file of files) if (notes[file]) kept[file] = notes[file];
     if (Object.keys(kept).length) players[role].portraitNotes = kept; else delete players[role].portraitNotes;
     players[role].look = look;
+    // 现代装：payload 里带了 modern 这一项就改（空串＝清掉这一档）；没带就不碰。
+    let modernOut: string | null = null;
+    if (Object.hasOwn(payload ?? {}, 'modern')) {
+      const modern = String(payload?.modern ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (modern && !(modern.length >= 3 && modern.length <= 200 && /[a-z]/i.test(modern) && !/[^\x20-\x7e]/.test(modern))) {
+        throw Error('现代装须为 3–200 个字符的英文短语，或留空');
+      }
+      if (modern) players[role].attireModern = modern; else delete players[role].attireModern;
+      modernOut = modern;
+    }
     await writeVisuals(dir, { players }, signal);
     const back = await readVisuals(dir);
     if ((back.players?.[role]?.look ?? '') !== look) throw Error('外貌没写进 visuals.json');
+    if (modernOut !== null && ((back.players?.[role]?.attireModern ?? '') !== modernOut)) throw Error('现代装没写进 visuals.json');
     return {
       ok: true, who, role, look,
+      modern: modernOut,
       usedModel: String(payload?.usedModel ?? ''),
       notes: files.map(f => kept[f] ?? ''),
       applied,
