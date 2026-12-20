@@ -224,6 +224,55 @@ function npcsOf(state) {
   return state.npcs;
 }
 
+function ensureEnvEvents(state) {
+  if (state.worldEvents === undefined) {
+    try { state.worldEvents = loadWorld(state.worldId).events ?? []; }
+    catch { state.worldEvents = []; }
+  }
+  state.usedEvents ??= [];
+  state.lastEventRound ??= 0;
+  state.envEvent ??= null;
+}
+
+function placeEnvEvent(state, { id, title, text }) {
+  const { round, seq } = state;
+  state.envEvent = { id, title, text, round };
+  state.eventCards ??= [];
+  state.eventCards.push({ round, seq, envId: id, title, text });
+  return state.envEvent;
+}
+
+export const ENV_DRAW_RATE = 0.45;
+
+// 此时 round 已经是即将开始的轮号，自动抽到的事件等裁判接受后才算用过。
+export function drawEnvEvent(state, rand = Math.random) {
+  if (!state.worldEvents?.length) return null;
+  if (state.combat?.mobs?.some(m => m.hp > 0)) return null;
+  if (state.round - (state.lastEventRound ?? 0) < 2 || state.envEvent) return null;
+  const candidates = state.worldEvents.filter(e => !state.usedEvents?.includes(e.id) &&
+    (!e.rooms || state.players.some(p => e.rooms.includes(p.room))));
+  if (!candidates.length || rand() >= ENV_DRAW_RATE) return null;
+  return placeEnvEvent(state, candidates[Math.floor(rand() * candidates.length)]);
+}
+
+function markEnvEventUsed(state, id, round) {
+  if (!state.usedEvents.includes(id)) state.usedEvents.push(id);
+  state.lastEventRound = round;
+}
+
+function settleEnvEvent(state, skipEvent, round) {
+  const e = state.envEvent;
+  if (!e) return;
+  state.envEvent = null;
+  const rewrite = typeof skipEvent === 'string' && skipEvent.trim();
+  if (skipEvent === true || rewrite) {
+    state.eventCards = (state.eventCards ?? []).filter(card => card.envId !== e.id || card.round !== e.round);
+    if (skipEvent === true) return;
+    state.eventCards.push({ round, seq: state.seq, title: e.title, text: rewrite });
+  }
+  markEnvEventUsed(state, e.id, round);
+}
+
 // 剧本散文里用 {human} {whale} {npc:id} {room:id} 指人和地方；裁判会照抄进场面，落盘前换成真名。
 function fillTokens(value, state) {
   const text = typeof value === 'string' ? value : '';
@@ -297,6 +346,7 @@ export function worldOf(state = {}) {
     if (state.players) console.warn('旧档缺少 worldId，回落到默认世界 ' + state.worldId);
   }
   state.worldArt ??= snapshotWorldArt(defaultWorld.worldArt);
+  if (state.phase === 'table') ensureEnvEvents(state);
   return {
     worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state),
     outfits: state.outfits ?? null, scenarioAttire: state.scenarioSnapshot?.attire ?? null,
@@ -889,7 +939,7 @@ export const GM_HELP =
   '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗 ／ ' +
-  '衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原';
+  '事件 ／ 事件 blackout ／ 衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 export function askRulesNow(settings = gmSettings()) {
@@ -924,6 +974,19 @@ function applyGmNote(state, body) {
   switch (verb) {
     case '帮助': case 'help':
       return ok(GM_HELP);
+    case '事件': {
+      const word = text.slice(verb.length).replace(/^[\s，,]+/, '');
+      if (!word) {
+        if (!state.worldEvents.length) return ok('这个世界没有环境事件池。');
+        const list = state.worldEvents.map(e => e.id + ' ' + e.title + (state.usedEvents.includes(e.id) ? '（已用）' : ''));
+        return ok('可用的环境事件：' + list.join('、'));
+      }
+      const event = state.worldEvents.find(e => e.id === word) ?? state.worldEvents.find(e => e.title === word);
+      if (!event) throw Error('没有这个环境事件：' + word);
+      placeEnvEvent(state, event);
+      markEnvEventUsed(state, event.id, state.round);
+      return ok('环境事件「' + event.title + '」已落下。');
+    }
     case '道具': case '给': {
       const player = findPlayer(state, rest[0]);
       const [head, category, desc, flag, ...extra] = text.split(/[|｜]/).map(s => s.trim());
@@ -1366,6 +1429,7 @@ async function resumeTable(lobby, draft, key) {
   if (key !== 'begin-' + String(state.scenario ?? '')) throw Error('存档位和选的剧本对不上');
   state.schema = schema;
   state.phase = 'table';
+  ensureEnvEvents(state);
   state.artKey = randomBytes(16).toString('hex');
   state.seating = lobby?.seating ?? state.seating;
   state.finished = false;
@@ -1399,6 +1463,10 @@ function startTable(lobby, game, picked, pack, draft) {
     vectorRecall: game.vectorRecall,
     tone: game.tone,
     worldId: pack.id, worldArt: snapshotWorldArt(pack.worldArt), npcs: pack.npcs,
+    worldEvents: structuredClone(pack.events ?? []),
+    usedEvents: [],
+    envEvent: null,
+    lastEventRound: 0,
     usage: newUsage(),
     gmHistory: [],
     useSideRules: true,
@@ -2259,9 +2327,9 @@ export async function act(previous, actionId, payload) {
     checkRules(state);
     if (state.players[state.current]?.role !== 'human') throw Error('GM 手记只有你能写。');
     state.clues ??= clueList(state.flags);
+    state.seq = (state.seq ?? 0) + 1;
     const result = applyGmNote(state, freeText);
     state.gmNotes = [...(state.gmNotes ?? []), ...result.notes.filter(t => !String(t).startsWith('写法：'))].slice(-12);
-    state.seq = (state.seq ?? 0) + 1;
     for (const t of result.notes) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
     state.message = result.notes.join('；') || 'GM 手记记下了。';
     return { state, events: result.notes.map(t => 'GM：' + t) };
@@ -2382,6 +2450,7 @@ export async function act(previous, actionId, payload) {
       state.artPrompt = gm.draw?.trim() || fallbackArtPrompt(state);
       state.ending = gm.ending || '这一局到此收手。';
       state.message = gm.recap || '这一局收尾了。';
+      settleEnvEvent(state, gm.skipEvent, state.round);
       await finishGame(state, events, gm);
       state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: state.npcLines ?? [] }].slice(-20);
       await writeTurnLog(state, acts, state.narrative, ['收局：照剧本判定'], state.lastUsage);
@@ -2436,9 +2505,11 @@ export async function act(previous, actionId, payload) {
   state.current = 0;
 
   const detail = [];
+  let skipEvent;
   try {
     const detailLevel = state.gmDetail ?? currentDetail();
     const gm = fillGmTokens(await judgeTurn(state, acts, detailLevel), state);
+    skipEvent = gm.skipEvent;
     applyGmEffects(state, gm, detail, state.assist ?? null);
     applyNewNpcs(state, gm.npcs, acts, detail);
     if (gm.event?.text) {
@@ -2476,6 +2547,8 @@ export async function act(previous, actionId, payload) {
   state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: state.npcLines ?? [] }].slice(-20);
   state.assist = null;
   state.round += 1;
+  settleEnvEvent(state, skipEvent, state.round - 1);
+  if (!state.finished) drawEnvEvent(state);
   for (const p of state.players) {
     if (Array.isArray(p.status)) p.status = p.status.filter(item => {
       if (!item.until || item.until >= state.round) return true;
@@ -2508,6 +2581,7 @@ export function view(state) {
   checkRules(state);
   if (!state.worldId) worldOf(state);
   if (state.phase === 'lobby') return lobbyView(state);
+  ensureEnvEvents(state);
   const sc = scenarioFor(state);
   const player = state.players[state.current];
   const row = roomsOf(state);

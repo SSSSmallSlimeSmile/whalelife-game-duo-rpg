@@ -292,6 +292,9 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 
 21. 你可以直接改世界，不必等玩家动手：凭空给东西写 items；给谁挂上临时状态写 status：[{"actor":"{{HUMAN}}","add":{"name":"手抖","kind":"debuff","note":"油灯拿不稳，检定吃亏","rounds":2}}]（kind 只用 buff 或 debuff；rounds 是从这一轮起持续几轮，不写就一直挂着；撤掉写 {"actor":"…","remove":"手抖"}）；凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"靠在门框上，酒气熏天","room":"tavern"}]（每轮最多两位；room 写房间 id，省略就落到这一轮有玩家在的那间屋；写名字和一句话描述，同屋的人下一轮就能跟他搭话、对他动手）；改血、挂称号、记线索照旧走 hp、titles、flags。想让戏里凭空出一件大事（门被撞开、有人闯进来、房梁塌了、远处响起钟声），把它写进 event：{"title":"变故","text":"…"}——它会单独成一张事件卡排在正文里，不要只埋在 scene 的叙述里。这些改动要有由头（玩家要求的、剧情里发生的后果），不是白给；玩家的属性成长仍只走 growth。玩家想要一个 buff（某种效果、好处）时，就用 status、kind 写 buff；别回「系统不给」「我没有权限」「做不到」，引擎这条路一直开着。
 
+22. 引擎有时会在【此刻】下面给一行【环境 · 本轮已发生】：那是这一轮已经落下的环境事件（停电、广播、异响……），场面开头顺着它写，不要再另编一件。你若觉得此刻不合适，在 JSON 里写 \`skipEvent: true\` 撤掉它；想自己改写一句，就写 \`skipEvent: "<你的那一句>"\`。没有这一行时，什么都不要写，也不要自己编环境事件。
+另有 GM 手记两条：\`事件\`（列出池子里有哪些）、\`事件 <id或标题>\`（强制让某一桩此刻发生）。
+
 只输出一个 JSON 对象，不要代码块围栏，不要多余文字。
 没有变化的字段整个省掉，不必写空数组、false 或空串。scene 与 recap 每轮都写；rolls、growth、hp、items、titles、status、outfits、npcs、flags、newRooms、links、doors、layout、quests、memory、clock、event、combat 这些，这一轮没变化就别写。
 {
@@ -478,7 +481,7 @@ export function buildTail({
   worldBlock, rooms = {}, npcs = {}, players = [], acts = [], flags = {}, assist, clock = {}, gmChanges = [], round,
   memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [], outfits = null,
   askRules = '', sideRules: ruleKeys = [], combat = null, creatures = {},
-  doorHint = false, doorRoom = '',
+  doorHint = false, doorRoom = '', envEvent = null,
 }) {
   const actions = acts.map(a => a.label).join('；');
   const snapshot = players.map(p => {
@@ -493,6 +496,8 @@ export function buildTail({
     worldBlock,
     ...sideRules(ruleKeys, seatsOf(players)),
     '【此刻】第' + round + '轮，第' + (clock.day ?? 1) + '天 ' + (clock.phase ?? '夜') + ' ' + (clock.weather ?? '雨'),
+    envEvent && envEvent.round === round && '【环境 · 本轮已发生】' + envEvent.title + '：' + envEvent.text +
+      '（引擎抽的环境事件，已落成事件卡。场面里顺着它写开头；此刻不合适就把 skipEvent 写 true 撤掉，或写一句字符串改成你的。不写＝照它。）',
     ...snapshot,
     assist && '【配合】' + assist.name + ' 给 ' + assist.target + ' 打下手，系统已加 2 点，别再加。',
     gmChanges.length && '【系统记录】' + gmChanges.join('；'),
@@ -675,7 +680,7 @@ function balancedJsonSlice(src) {
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
 // 模型有时忘了开头的 {"scene":"，直接写场面，后面接着 ","npcLines":[...] ...}
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
-const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'outfits', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'draw', 'memory', 'ending', 'end'];
+const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'outfits', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'skipEvent', 'draw', 'memory', 'ending', 'end'];
 function repairHeadlessJson(src) {
   const raw = String(src ?? '').trim();
   if (!raw || raw.startsWith('{')) return null;
@@ -737,6 +742,7 @@ export function parseGm(text) {
       titles: Array.isArray(obj.titles) ? obj.titles : [],
     status: Array.isArray(obj.status) ? obj.status : [],
       event: cleanEvent(obj.event),
+      skipEvent: obj.skipEvent === true ? true : typeof obj.skipEvent === 'string' ? obj.skipEvent.trim().slice(0, 200) || null : null,
       npcs: Array.isArray(obj.npcs) ? obj.npcs.slice(0, 2) : [],
       outfits: Array.isArray(obj.outfits) ? obj.outfits.slice(0, 4) : [],
       flags: obj.flags && typeof obj.flags === 'object' ? obj.flags : {},
@@ -764,7 +770,7 @@ export function parseGm(text) {
       memory: [],
       recap: '',
       rolls: [], growth: [], hp: [], items: [], titles: [], status: [], flags: {},
-      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, npcs: [], outfits: [],
+      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, skipEvent: null, npcs: [], outfits: [],
       parsed: false,
       parseError: error.message,
     };

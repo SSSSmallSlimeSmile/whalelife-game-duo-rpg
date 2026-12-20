@@ -75,6 +75,28 @@ export function loadWorld(id, dir = worldDirectory(id)) {
   if (typeof attireEra !== 'string' || !attireEra.trim()) throw Error('这个世界包不完整，缺 attireEra');
   if (!Object.keys(cast).length) throw Error('这个世界包不完整，缺 npcs');
   if (!seeds?.human || !seeds?.whale) throw Error('这个世界包不完整，缺 seeds');
+  if (meta.events !== undefined) {
+    if (!Array.isArray(meta.events) || meta.events.length > 24) throw Error('环境事件必须是数组，最多 24 条');
+    const ids = new Set();
+    for (const event of meta.events) {
+      const { id, title, text, rooms } = record(event, 'events');
+      if (typeof id !== 'string' || !/^[a-z][a-z0-9_]{1,23}$/.test(id) || ids.has(id)) {
+        throw Error('环境事件编号无效或重复：' + id);
+      }
+      ids.add(id);
+      event.title = typeof title === 'string' ? title.trim() : '';
+      event.text = typeof text === 'string' ? text.trim() : '';
+      if (!event.title || event.title.length > 12) throw Error('环境事件标题要 1–12 个字符：' + id);
+      if (event.text.length < 8 || event.text.length > 240) throw Error('环境事件正文要 8–240 个字符：' + id);
+      if (rooms === undefined) continue;
+      if (!Array.isArray(rooms)) throw Error('环境事件的 rooms 必须是数组：' + id);
+      for (const room of rooms) {
+        if (typeof room !== 'string' || !Object.hasOwn(map, room)) {
+          throw Error('环境事件引用了不存在的房间：' + id + '.' + room);
+        }
+      }
+    }
+  }
   // 世界的初始服装（可选，但给了就要两位都写）：每段 3–200 字符的英文短语。
   let worldAttire = null;
   if (attire !== undefined) {
