@@ -97,6 +97,19 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .thumbWrap { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
   .thumbWrap .col { flex: 1; min-width: 0; }
   .thumbWrap .col input { width: 100%; margin-bottom: 6px; }
+  /* 人物形象：旁边留出来的一块图片区，多张折起来 */
+  .portraitBox { flex: 0 0 92px; width: 92px; min-height: 78px; border: 1px dashed var(--line); border-radius: 7px; padding: 5px; background: #faf7ef; display: flex; flex-direction: column; gap: 4px; }
+  .portraitCap { font-size: 11px; color: var(--dim); letter-spacing: .04em; line-height: 1.3; }
+  .portraitEmpty { font-size: 11px; color: var(--dim); opacity: .7; padding: 16px 0; text-align: center; }
+  .portraitThumbs { display: flex; flex-wrap: wrap; gap: 5px; }
+  .portraitCell { position: relative; }
+  .portraitCell .thumb { width: 38px; height: 54px; }
+  .portraitDel { position: absolute; top: -5px; right: -5px; width: 15px; height: 15px; line-height: 12px; padding: 0; border-radius: 50%; font-size: 11px; background: #fff; color: var(--bad); border: 1px solid currentColor; }
+  .portraitFold > summary { cursor: pointer; font-size: 11px; color: var(--dim); display: flex; align-items: center; gap: 4px; list-style: none; }
+  .portraitFold > summary::-webkit-details-marker { display: none; }
+  .portraitFold > summary img { width: 24px; height: 34px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); }
+  .portraitFold[open] > summary img { display: none; }
+  .uploadRow { display: flex; align-items: center; gap: 8px; }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   #result { margin-top: 16px; }
@@ -489,11 +502,11 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
 
       var wrap = document.createElement('div');
       wrap.className = 'thumbWrap';
-      var img = document.createElement('img');
-      img.className = 'thumb';
-      img.alt = (PLAYER_LABEL[name] || name) + ' 的形象图';
-      if (card.portrait) img.src = BASE + 'portrait.png?who=' + encodeURIComponent(name) + '&v=' + Date.now();
-      else img.style.visibility = 'hidden';
+      // 「人物形象」：旁边留出来的图片区，多张时折起来（以后三视图就贴这儿）
+      var pbox = document.createElement('div');
+      pbox.className = 'portraitBox';
+      pbox.dataset.who = name;
+      paintPortraits(pbox, name, card);
       var col = document.createElement('div');
       col.className = 'col';
       var look = document.createElement('textarea');
@@ -504,10 +517,21 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       var file = document.createElement('input');
       file.type = 'file';
       file.accept = 'image/png,image/jpeg,image/webp';
-      file.onchange = function () { uploadPortrait(name, file.files[0], img); };
+      file.multiple = true;
+      file.className = 'hidden';
+      file.onchange = function () { uploadPortraits(name, Array.prototype.slice.call(file.files || []), pbox); file.value = ''; };
+      var up = document.createElement('button');
+      up.type = 'button';
+      up.className = 'ghost uploadPortrait';
+      up.textContent = '上传形象图片';
+      up.onclick = function () { file.click(); };
+      var upRow = document.createElement('div');
+      upRow.className = 'uploadRow';
+      upRow.appendChild(up);
+      upRow.appendChild(file);
       col.appendChild(look);
-      col.appendChild(file);
-      wrap.appendChild(img);
+      col.appendChild(upRow);
+      wrap.appendChild(pbox);
       wrap.appendChild(col);
       box.appendChild(wrap);
 
@@ -561,17 +585,103 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     return input;
   }
 
-  function uploadPortrait(name, file, img) {
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      api('settings/portrait', { who: name, image: reader.result }).then(function (data) {
-        img.src = data.url;
-        img.style.visibility = 'visible';
-        note($('saveState'), name + ' 的形象图存好了（' + Math.round((data.bytes || 0) / 1024) + ' KB）', 'ok');
-      }).catch(function (error) { note($('saveState'), '形象图上传失败：' + error.message, 'bad'); });
-    };
-    reader.readAsDataURL(file);
+  function portraitListOf(card) {
+    if (!card) return [];
+    if (Array.isArray(card.portraits) && card.portraits.length) return card.portraits.slice();
+    return card.portrait ? [card.portrait] : [];
+  }
+  function portraitSrc(name, n) {
+    return BASE + 'portrait.png?who=' + encodeURIComponent(name) + (n ? '&n=' + n : '') + '&v=' + Date.now();
+  }
+  // 「人物形象」区域：0 张留空框，1 张直接露出来，多张折成一条（点开才铺开全部）
+  function paintPortraits(box, name, card) {
+    var list = portraitListOf(card);
+    box.innerHTML = '';
+    var cap = document.createElement('div');
+    cap.className = 'portraitCap';
+    cap.textContent = list.length ? '人物形象 · ' + list.length + ' 张' : '人物形象';
+    box.appendChild(cap);
+    if (!list.length) {
+      var empty = document.createElement('div');
+      empty.className = 'portraitEmpty';
+      empty.textContent = '还没有';
+      box.appendChild(empty);
+      return;
+    }
+    function cell(n) {
+      var box2 = document.createElement('div');
+      box2.className = 'portraitCell';
+      var img = document.createElement('img');
+      img.className = 'thumb';
+      img.alt = (PLAYER_LABEL[name] || name) + ' 的形象图 ' + (n + 1);
+      img.src = portraitSrc(name, n);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'portraitDel';
+      del.title = '删掉这张';
+      del.textContent = '\u00d7';
+      del.onclick = function () { removePortrait(name, n, box); };
+      box2.appendChild(img);
+      box2.appendChild(del);
+      return box2;
+    }
+    if (list.length === 1) {
+      var sole = document.createElement('div');
+      sole.className = 'portraitThumbs';
+      sole.appendChild(cell(0));
+      box.appendChild(sole);
+      return;
+    }
+    var fold = document.createElement('details');
+    fold.className = 'portraitFold';
+    var sum = document.createElement('summary');
+    var peek = document.createElement('img');
+    peek.src = portraitSrc(name, 0);
+    peek.alt = '';
+    sum.appendChild(peek);
+    sum.appendChild(document.createTextNode('展开 ' + list.length + ' 张'));
+    fold.appendChild(sum);
+    var grid = document.createElement('div');
+    grid.className = 'portraitThumbs';
+    list.forEach(function (_, i) { grid.appendChild(cell(i)); });
+    fold.appendChild(grid);
+    box.appendChild(fold);
+  }
+  function rememberPortraits(name, data) {
+    if (!state.visuals.players[name]) state.visuals.players[name] = {};
+    state.visuals.players[name].portraits = data.portraits || [];
+    state.visuals.players[name].portrait = data.portrait || '';
+  }
+  function removePortrait(name, n, box) {
+    api('settings/portrait', { who: name, remove: n }).then(function (data) {
+      rememberPortraits(name, data);
+      paintPortraits(box, name, state.visuals.players[name]);
+      note($('saveState'), name + ' 的形象图删掉一张（还剩 ' + (data.portraits || []).length + ' 张）', 'ok');
+    }).catch(function (error) { note($('saveState'), '删形象图失败：' + error.message, 'bad'); });
+  }
+  function uploadPortraits(name, files, box) {
+    if (!files || !files.length) return;
+    var todo = files.slice(0, 6);
+    var i = 0;
+    function next() {
+      if (i >= todo.length) return;
+      var file = todo[i++];
+      var reader = new FileReader();
+      reader.onload = function () {
+        api('settings/portrait', { who: name, image: reader.result }).then(function (data) {
+          rememberPortraits(name, data);
+          paintPortraits(box, name, state.visuals.players[name]);
+          note($('saveState'), name + ' 的形象图存好了（' + Math.round((data.bytes || 0) / 1024) + ' KB，共 ' + (data.portraits || []).length + ' 张）', 'ok');
+          next();
+        }).catch(function (error) {
+          note($('saveState'), '形象图上传失败：' + error.message, 'bad');
+          next();
+        });
+      };
+      reader.onerror = function () { note($('saveState'), '读不了这个文件：' + file.name, 'bad'); next(); };
+      reader.readAsDataURL(file);
+    }
+    next();
   }
 
   // ---------- 存 ----------
@@ -600,6 +710,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       card.attireModern = state.visuals.players[name].attireModern;
       card.seed = state.visuals.players[name].seed;
       card.portrait = state.visuals.players[name].portrait;
+      if (Array.isArray(state.visuals.players[name].portraits)) card.portraits = state.visuals.players[name].portraits.slice();
       players[name] = card;
     });
     document.querySelectorAll('#cards [data-field]').forEach(function (input) {

@@ -87,12 +87,13 @@ export function namedPlayers(cards, seats = {}) {
 const pathOf = dir => join(dir instanceof URL ? fileURLToPath(dir) : dir, 'visuals.json');
 const validSeed = seed => Number.isInteger(seed) && seed >= 100000 && seed <= 999999999;
 const validPortrait = value => typeof value === 'string' && /^[a-z0-9_-]{1,32}\.(png|jpe?g|webp)$/.test(value);
+export const MAX_PORTRAITS = 6;
 const validAttireText = text => typeof text === 'string' && text.trim().length >= 3 && text.trim().length <= 200
   && /[a-z]/i.test(text) && !/[^\x20-\x7e\s]/.test(text);
 const validLook = look => typeof look === 'string' && look.trim().length >= 10 && look.trim().length <= 400
   && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look);
 
-/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
+/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, portraits?: string[], seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
 export function normalizeVisuals(raw) {
   const result = structuredClone(DEFAULT_VISUALS);
   if (['period', 'modern'].includes(raw?.attireMode)) result.attireMode = raw.attireMode;
@@ -113,8 +114,12 @@ export function normalizeVisuals(raw) {
     if (!Object.hasOwn(value, 'seed')) delete card.seed;
     else if (validSeed(value.seed)) card.seed = value.seed;
     // 形象图另作参考输入，不把路径写进提示词。
-    if (validPortrait(value.portrait)) card.portrait = value.portrait;
-    else delete card.portrait;
+    // 可以多张（为人物三视图 / 参考图 LoRA 留的）：portraits 是数组，portrait 恒等于第一张，旧代码照旧读得到。
+    const shots = Array.isArray(value.portraits) ? value.portraits.filter(validPortrait) : [];
+    if (validPortrait(value.portrait) && !shots.includes(value.portrait)) shots.unshift(value.portrait);
+    const uniq = [...new Set(shots)].slice(0, MAX_PORTRAITS);
+    if (uniq.length) { card.portraits = uniq; card.portrait = uniq[0]; }
+    else { delete card.portrait; delete card.portraits; }
   }
   for (const [id, card] of Object.entries(result.npcs)) {
     const look = raw?.npcs?.[id]?.look;

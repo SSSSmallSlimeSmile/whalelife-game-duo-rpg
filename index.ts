@@ -328,7 +328,8 @@ export async function apply(ctx: any) {
         const raw = await bodyOf(req, bodyMax);
         signal.throwIfAborted();
         const { code = 200, ...result } = await handle(raw.trim() ? JSON.parse(raw) : {}, req);
-        send(code, { ok: true, ...result });
+        const httpCode = Number.isInteger(code) && code >= 100 && code <= 599 ? code : 200;
+        send(httpCode, { ok: true, ...result });
       } catch (error: any) {
         send(400, { ok: false, error: error?.message ?? String(error) });
       }
@@ -567,39 +568,98 @@ export async function apply(ctx: any) {
   const PORTRAIT_SLUG: Record<string, string> = { human: 'xiaoyou', whale: 'kan' };
   const PORTRAIT_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
+  // 多张形象图：为人物三视图 / 参考图 LoRA 预留。portraits 是文件名数组，portrait 恒等于第一张（旧调用方照旧读）。
+  const PORTRAIT_MAX = 6;
+  const portraitFile = (slug: string, slot: number, ext: string) => slot === 0 ? slug + '.' + ext : slug + '-' + (slot + 1) + '.' + ext;
+  const portraitUrl = (who: string, n = 0) => base + 'portrait.png?who=' + encodeURIComponent(who) + (n ? '&n=' + n : '');
+  const portraitViews = (who: string, files: string[]) => files.map((file, n) => ({ n, file, url: portraitUrl(who, n) }));
+
   post('settings/portrait', async (payload: any) => {
     const who = String(payload.who ?? '').trim();
     const role = roleOf(who);
     const slug = role ? PORTRAIT_SLUG[role] : '';
     if (!slug) throw Error('形象图只给桌上那两位');
-    if (!Object.hasOwn(payload, 'image')) {
-      const saved = (await readVisuals(dir)).players?.[role]?.portrait ?? '';
-      return { who, portrait: saved, url: saved ? base + 'portrait.png?who=' + encodeURIComponent(who) : '' };
-    }
     const players = structuredClone((await readVisuals(dir)).players);
-    const image = String(payload.image ?? '').trim();
-    if (!image) {
-      delete players[role].portrait;
+    const list: string[] = Array.isArray(players[role]?.portraits) && players[role].portraits.length
+      ? players[role].portraits.slice()
+      : (players[role]?.portrait ? [players[role].portrait] : []);
+
+    const apply = async () => {
+      if (list.length) { players[role].portraits = list.slice(); players[role].portrait = list[0]; }
+      else { delete players[role].portraits; delete players[role].portrait; }
       await writeVisuals(dir, { players }, signal);
-      for (const ext of Object.values(PORTRAIT_EXT)) await rm(new URL(slug + '.' + ext, portraitsDir), { force: true });
-      return { who, portrait: '', url: '' };
+    };
+    const reply = (extra: any = {}) => ({
+      who, portrait: list[0] ?? '', portraits: list.slice(), images: portraitViews(who, list), ...extra,
+    });
+
+    if (!Object.hasOwn(payload, 'image') && !Object.hasOwn(payload, 'remove')) return reply();
+
+    // 删掉第 n 张
+    if (Object.hasOwn(payload, 'remove')) {
+      const n = Number(payload.remove);
+      if (!Number.isInteger(n) || n < 0 || n >= list.length) throw Error('要删的形象图编号不对');
+      await rm(new URL(list[n], portraitsDir), { force: true });
+      list.splice(n, 1);
+      await apply();
+      const back = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
+      if (back.length !== list.length) throw Error('形象卡没删掉那张图，去看看 visuals.json');
+      return reply();
     }
+
+    const image = String(payload.image ?? '').trim();
+    if (!image) {                     // 空串 = 清空这个人所有形象图
+      for (const file of list) await rm(new URL(file, portraitsDir), { force: true });
+      list.length = 0;
+      await apply();
+      return reply();
+    }
+
     const hit = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image);
     if (!hit) throw Error('只认 PNG / JPEG / WebP，而且得是 dataURL 那种格式');
     const buf = Buffer.from(hit[2], 'base64');
     if (buf.length < 2048) throw Error('这张太小了，不像是图');
     if (buf.length > 8 * 1024 * 1024) throw Error('超过 8MB 了，裁一裁再传');
     const ext = PORTRAIT_EXT[hit[1]];
+
+    const replace = Object.hasOwn(payload, 'index');
+    let slot = list.length;
+    if (replace) {
+      const n = Number(payload.index);
+      if (!Number.isInteger(n) || n < 0 || n >= list.length) throw Error('要换的形象图编号不对');
+      slot = n;
+    } else if (list.length >= PORTRAIT_MAX) {
+      throw Error('形象图最多 ' + PORTRAIT_MAX + ' 张，先删掉旧的再传');
+    }
+
+    // 文件名：第 1 张保持 <slug>.<ext>（老图名不变），后面的叫 <slug>-2.png、<slug>-3.png……
+    const oldName = replace ? list[slot] : '';
+    let name = '';
+    if (replace && oldName.endsWith('.' + ext)) name = oldName;
+    else {
+      const used = new Set(list);
+      for (let k = replace ? slot : 0; k < 60; k++) {
+        const candidate = portraitFile(slug, k, ext);
+        if (!used.has(candidate) || candidate === oldName) { name = candidate; break; }
+      }
+      if (!name) throw Error('形象图文件名排满了，先删几张旧的');
+    }
+
     await mkdir(portraitsDir, { recursive: true });
-    const file = new URL(slug + '.' + ext, portraitsDir);
+    const file = new URL(name, portraitsDir);
     await writeFile(file, buf, { signal });
     const back = await readFile(file, { signal });
     if (back.length !== buf.length) throw Error('写进去了但回读长度不对，别信这次保存');
-    players[role].portrait = slug + '.' + ext;
-    await writeVisuals(dir, { players }, signal);
-    const saved = (await readVisuals(dir)).players?.[role]?.portrait ?? '';
-    if (saved !== slug + '.' + ext) throw Error('形象卡没记住这张图，去看看 visuals.json');
-    return { who, portrait: saved, bytes: buf.length, url: base + 'portrait.png?who=' + encodeURIComponent(who) + '&v=' + Date.now() };
+    if (replace) {
+      if (oldName !== name) await rm(new URL(oldName, portraitsDir), { force: true });
+      list[slot] = name;
+    } else {
+      list.push(name);
+    }
+    await apply();
+    const saved = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
+    if (saved.length !== list.length || saved[0] !== list[0]) throw Error('形象卡没记住这张图，去看看 visuals.json');
+    return reply({ bytes: buf.length });
   }, 12 * 1024 * 1024);
 
   // —— 嗓子：谁来念。voice.json 里列后端：本机插件 / 浏览器自带 / 云端 TTS。
@@ -658,7 +718,13 @@ export async function apply(ctx: any) {
       const who = String(query.get('who') ?? '').trim();
       const role = roleOf(who);
       if (!role || !PORTRAIT_SLUG[role]) throw Error('谁');
-      const portrait = (await readVisuals(dir)).players?.[role]?.portrait ?? '';
+      // n 是第几张（0 起，省略就是第一张）。多张形象图（三视图之类）按序号取。
+      const card: { portrait?: string; portraits?: string[] } = (await readVisuals(dir)).players?.[role] ?? {};
+      const list: string[] = Array.isArray(card.portraits) && card.portraits.length
+        ? card.portraits
+        : (card.portrait ? [card.portrait] : []);
+      const n = Math.max(0, Math.floor(Number(query.get('n') ?? 0)) || 0);
+      const portrait = list[n] ?? '';
       if (!portrait) throw Error('没有');
       const buf = await readFile(new URL('./' + portrait, portraitsDir), { signal });
       const type = portrait.endsWith('.webp') ? 'image/webp' : portrait.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
@@ -1019,7 +1085,7 @@ export async function apply(ctx: any) {
   function status(job?: Job) {
     return {
       state: job?.state ?? 'none', error: job?.error ?? '', reused: job?.reused ?? false,
-      code: job?.state === 'failed' ? failCode(job.error) : '',
+      failCode: job?.state === 'failed' ? failCode(job.error) : '',
       ms: job ? (job.finished ?? Date.now()) - job.started : 0,
     };
   }

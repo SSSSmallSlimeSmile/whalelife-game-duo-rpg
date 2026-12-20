@@ -36,6 +36,7 @@ const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
   .filter(rel => {
     const parts = rel.split('/');
     if (parts.includes('scripts')) return false;   // 打包脚本自己不进包
+    if (parts[0] === 'portraits') return false;    // 形象图是本机私货，不随包发布（gitignore 已经挡了，这里再兜一道）
     if (parts[0] === 'data') return false;         // 宿主把根目录 data/ 留给用户数据，不许进包
     if (parts.some(p => p.startsWith('.'))) return false;
     if (rel.includes('.bak-')) return false;
@@ -45,7 +46,15 @@ const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
 
 const digest = buf => createHash('sha256').update(buf).digest('hex');
 const files = list.map(rel => {
-  const buf = readFileSync(join(root, rel));
+  let buf = readFileSync(join(root, rel));
+  // 包里的形象卡去掉肖像引用：肖像图本身不进包，引用留着只会指向一张不存在的图。
+  if (rel === 'visuals.json') {
+    try {
+      const vis = JSON.parse(buf.toString('utf8'));
+      for (const card of Object.values(vis?.players ?? {})) { delete card.portrait; delete card.portraits; }
+      buf = Buffer.from(JSON.stringify(vis, null, 2) + '\n', 'utf8');
+    } catch (error) { throw Error('visuals.json 解析失败，不能带着坏卡打包：' + error.message); }
+  }
   return { path: rel, size: buf.length, sha256: digest(buf), buf };
 });
 

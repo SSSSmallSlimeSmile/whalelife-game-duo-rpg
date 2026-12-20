@@ -16,6 +16,9 @@
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
       "attireModern": "grey long wool coat, black turtleneck sweater, dark pleated skirt, black ankle boots",
       "seed": 222222,
+      "portraits": [
+        "kan.png"
+      ],
       "portrait": "kan.png"
     }
   },

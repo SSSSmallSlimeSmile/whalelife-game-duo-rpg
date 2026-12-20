@@ -2854,7 +2854,7 @@ function artBox(scene, view, match) {
         if (data.state === 'failed' && here()) {
           note.textContent = data.error;
           // 本地挂了才给这条出路；云端自己失败、翻译失败之类不给。
-          if (data.cloudAvailable && /^(local_|workflow_)/.test(data.code || '')) {
+          if (data.cloudAvailable && /^(local_|workflow_)/.test(data.failCode || '')) {
             lastFailedShot = shot;
             cloudBtn.style.display = '';
           }
