@@ -163,6 +163,7 @@ export function loadWorld(id, dir = worldDirectory(id)) {
     const summary = typeof meta.summary === 'string' ? meta.summary.trim() : '';
     scenarios.unlimited = {
       id: 'unlimited',
+      genre: '漫游',
       title: '漫游 · ' + meta.title,
       hook: [summary, '这一局没有案子，也没有要赶的活。可以随便走、随便聊，看看这个地方长什么样。'].filter(Boolean).join('\n'),
       preface: [summary, '这一局没有案子，也没有输赢。随便走走，看看这个地方长什么样。'].filter(Boolean).join(' '),

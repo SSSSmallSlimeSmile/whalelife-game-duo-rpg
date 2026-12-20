@@ -4222,8 +4222,10 @@ function renderLobby(root, match, allowAbandon = false) {
         pick.setAttribute('aria-label','选择《'+sc.title+'》');
         pick.onclick = () => choose(sc.id);
         tools.append(pick);
+        const heading = el('h3','',sc.title);
+        if (sc.genre) heading.append(el('span','wd-genre',sc.genre));
         card.append(el('small','',sc.custom ? '自定义' : '内置 · ' + (worldTitle || '剧本')),
-          el('h3','',sc.title),el('p','',sc.hook),tools);
+          heading,el('p','',sc.hook),tools);
         list.append(card);
       }
       choose(switching ? data.settings.scenario : data.cards.some(c=>c.id===selected) ? selected : '');

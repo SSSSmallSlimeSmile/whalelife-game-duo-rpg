@@ -839,6 +839,8 @@ function carryLegacy(state) {
   try {
     const saved = JSON.parse(readFileSync(LEGACY_FILE, 'utf8'));
     if (!Array.isArray(saved?.items)) throw Error('遗产格式不符');
+    // 遗产只认同一个世界：上局是别的世界（或更早没记 worldId 的柳谷档）就不带进来。
+    if (typeof saved.worldId === 'string' && saved.worldId && state.worldId && saved.worldId !== state.worldId) return;
     for (const entry of saved.items) {
       if (entry?.category !== '纪念物' || entry.key === false || typeof entry.desc !== 'string' || !entry.desc.trim()) continue;
       const name = typeof entry.name === 'string' ? entry.name.trim() : '';
@@ -870,7 +872,7 @@ async function saveLegacy(state, gm, events) {
       }
     }
     const record = {
-      roundId: state.artKey, scenario: state.scenario, endedAt: new Date().toISOString(),
+      roundId: state.artKey, worldId: state.worldId, scenario: state.scenario, endedAt: new Date().toISOString(),
       items, titles, note: (state.summary.highlight || gm.ending || '').slice(0, 160),
     };
     await writeFile(temp, JSON.stringify(record, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });

@@ -51,7 +51,8 @@ function normalize(v, rooms) {
     seen.add(tone);
     return { tone, condition: field(e.condition,prefix+'condition'), vibe: field(e.vibe,prefix+'vibe') };
   });
-  return { title,hook,details,opening,startingRoom,quests,ends,rewards:texts(v.rewards,'rewards') };
+  const genre = typeof v.genre === 'string' ? Array.from(v.genre.trim()).slice(0,8).join('') : '';
+  return { title,hook,genre,details,opening,startingRoom,quests,ends,rewards:texts(v.rewards,'rewards') };
 }
 
 export function validateScenario(input, world) {

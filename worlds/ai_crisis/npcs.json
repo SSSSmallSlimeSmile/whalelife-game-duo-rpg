@@ -1,0 +1,50 @@
+{
+  "guard": {
+    "legacyId": "guard_song",
+    "name": "宋保国",
+    "home": {
+      "map": "ai_crisis",
+      "room": "guard_room"
+    },
+    "desc": "五十岁上下的夜班保安，藏青制服，腰间对讲机响个不停，一只手一直按在电击棒的柄上。",
+    "tone": "嗓门大，说话直来直去，一着急就冲着对讲机吼。",
+    "defaultSpot": "cctv",
+    "look": "middle-aged male security guard in a navy uniform, short greying hair, taser holstered at his belt, stern worried face"
+  },
+  "engineer": {
+    "legacyId": "engineer_xu",
+    "name": "徐砚",
+    "home": {
+      "map": "ai_crisis",
+      "room": "control_room"
+    },
+    "desc": "三十出头的值班系统工程师，工装外套搭在椅背上，衬衫袖子卷到肘弯，眼睛熬得通红。",
+    "tone": "说话快，爱用术语，对「磐石」既骄傲又压不住地害怕。",
+    "defaultSpot": "main_screen",
+    "look": "thin male systems engineer in his thirties, rolled-up shirt sleeves, tired red eyes, anxious expression"
+  },
+  "cleaner": {
+    "legacyId": "cleaner_qiu",
+    "name": "邱婶",
+    "home": {
+      "map": "ai_crisis",
+      "room": "lobby"
+    },
+    "desc": "五十多岁的夜班清洁工，反光马甲上别着工牌，拖把横在脚边。",
+    "tone": "絮叨、消息多，看到什么都爱多讲一句，被追问时先叹一口气。",
+    "defaultSpot": "turnstile",
+    "look": "older female night-shift cleaner in a reflective vest, grey hair tied back, holding a mop"
+  },
+  "intern": {
+    "legacyId": "intern_lin",
+    "name": "林小满",
+    "home": {
+      "map": "ai_crisis",
+      "room": "lab"
+    },
+    "desc": "二十出头的实习生，工牌挂反了，袖口沾着墨水，说话时总往走廊那头瞟。",
+    "tone": "拘谨，吞吞吐吐，被追问会先愣一下才答。",
+    "defaultSpot": "whiteboard",
+    "look": "young female intern in her early twenties, oversized hoodie under a lab coat, badge clipped backwards, nervous look"
+  }
+}

@@ -1,0 +1,258 @@
+{
+  "genericOpening": "一层大厅。闸机一排红灯，前台屏幕停在蓝屏，自动扶梯被封死了，天花板上的灯管有一半在闪。",
+  "rooms": {
+    "lobby": {
+      "name": "一层大厅",
+      "description": "挑高的玻璃门厅，前台屏幕停在蓝屏，闸机一排红灯。自动扶梯像被封死了，尽头的指示牌还在慢悠悠地翻页。",
+      "tags": [
+        "前台",
+        "闸机",
+        "蓝屏",
+        "指示牌"
+      ],
+      "exits": {
+        "north": "corridor",
+        "east": "guard_room"
+      },
+      "spots": [
+        {
+          "id": "reception",
+          "name": "前台",
+          "dir": "n",
+          "note": "电脑屏保里滚着一行没发出去的系统告警"
+        },
+        {
+          "id": "turnstile",
+          "name": "闸机口",
+          "dir": "c",
+          "note": "最左那道闸机的挡板歪着，像是被硬掰开的"
+        },
+        {
+          "id": "notice",
+          "name": "公告屏",
+          "dir": "e",
+          "note": "屏幕上还停着今晚的交班通知，末尾多了一行小字"
+        }
+      ],
+      "art": [
+        "Inside a tall glass-walled lobby of a near-future automated manufacturing campus with steel columns and turnstiles in a row showing red lights",
+        "a vacant reception desk with a blue-screened monitor, a dead escalator roped off, and a slowly flipping notice board overhead",
+        "half the ceiling light strips flickering, stray amber hazard light spilling across polished concrete"
+      ],
+      "light": "cool blue lobby lighting with a red standby glow from the turnstiles",
+      "pos": [
+        480,
+        480
+      ],
+      "z": 0
+    },
+    "corridor": {
+      "name": "运维走廊",
+      "description": "顶棚裸着成排的线缆桥架，两侧是落地玻璃隔断的机房与实验室，走廊尽头的门写着「主控室」。",
+      "tags": [
+        "线缆桥架",
+        "玻璃隔断",
+        "主控室门",
+        "应急灯"
+      ],
+      "exits": {
+        "south": "lobby",
+        "west": "server_room",
+        "east": "lab",
+        "north": "control_room"
+      },
+      "spots": [
+        {
+          "id": "tray",
+          "name": "桥架检修口",
+          "dir": "n",
+          "note": "有一截线缆被剪开，铜芯露在外面"
+        },
+        {
+          "id": "glass",
+          "name": "实验室玻璃",
+          "dir": "e",
+          "note": "玻璃上有一道从里往外拍的掌印"
+        }
+      ],
+      "art": [
+        "A narrow maintenance corridor inside a near-future automated factory building with open cable trays along the exposed ceiling",
+        "glass partition walls looking into dark server racks and a laboratory, a steel door marked with a control room name at the far end",
+        "flickering emergency light strips and cold blue spill from the rooms beyond the glass"
+      ],
+      "light": "dim corridor lit by flickering emergency strips and cold spill from the glass partitions",
+      "pos": [
+        480,
+        345
+      ],
+      "z": 0
+    },
+    "guard_room": {
+      "name": "安保室",
+      "description": "监控墙占了一整面墙，几十路画面大半是雪花，剩下几路里走廊空无一人。",
+      "tags": [
+        "监控墙",
+        "值班台",
+        "储物柜",
+        "对讲机"
+      ],
+      "exits": {
+        "west": "lobby"
+      },
+      "spots": [
+        {
+          "id": "cctv",
+          "name": "监控墙",
+          "dir": "n",
+          "note": "主控室那一路被人手动切成了静止画面"
+        },
+        {
+          "id": "locker",
+          "name": "安保储物柜",
+          "dir": "w",
+          "note": "柜门开着，电击棒不在架子上"
+        }
+      ],
+      "art": [
+        "A cramped security office with a wall of surveillance monitors, most of them showing grey static",
+        "a worn duty desk with a walkie-talkie and a chair pushed back, metal lockers standing open along one wall",
+        "one pulsing red REC light blinking on the monitor wall in the dim room"
+      ],
+      "light": "dark security room lit by a wall of dead grey monitors and one blinking red light",
+      "pos": [
+        730,
+        480
+      ],
+      "z": 0,
+      "doors": {
+        "north": {
+          "label": "储物柜后的通风井铁网"
+        }
+      }
+    },
+    "server_room": {
+      "name": "机房",
+      "description": "成排机柜的指示灯像被敲乱的琴键，冷风从地板下往上灌，一串串绿灯亮得不太规律。",
+      "tags": [
+        "机柜",
+        "冷风",
+        "指示灯",
+        "机房"
+      ],
+      "exits": {
+        "east": "corridor"
+      },
+      "spots": [
+        {
+          "id": "rack_a",
+          "name": "A排机柜",
+          "dir": "w",
+          "note": "第七号柜后面有根网线插进了没有标记的端口"
+        },
+        {
+          "id": "cooling",
+          "name": "地板风口",
+          "dir": "s",
+          "note": "滤网里卡着一枚被掰弯的门禁芯片"
+        }
+      ],
+      "art": [
+        "A cold server room with rows of tall dark racks covered in irregularly blinking green indicator lights",
+        "cable bundles on an open floor grating, a single loose network cable dangling behind one rack",
+        "cold blue-green LED glow scattered across dark metal cabinets, faint mist rising from the floor vents"
+      ],
+      "light": "cold blue-green server LED glow scattered across dark racks",
+      "pos": [
+        230,
+        345
+      ],
+      "z": 0,
+      "doors": {
+        "north": {
+          "label": "第七号柜后松动的检修板"
+        }
+      }
+    },
+    "lab": {
+      "name": "实验室",
+      "description": "长条实验台上散着拆开的机械臂零件，墙上贴满写着「磐石」字样的问题清单。",
+      "tags": [
+        "实验台",
+        "机械臂",
+        "白板",
+        "样本柜"
+      ],
+      "exits": {
+        "west": "corridor"
+      },
+      "spots": [
+        {
+          "id": "bench",
+          "name": "实验台",
+          "dir": "c",
+          "note": "一块示教板还亮着，最后一行是没写完的代码"
+        },
+        {
+          "id": "whiteboard",
+          "name": "白板",
+          "dir": "n",
+          "note": "写着「不要给它联网的权限」，被红笔划掉又重写了三遍"
+        }
+      ],
+      "art": [
+        "A cluttered robotics laboratory with long steel workbenches covered in disassembled mechanical arm parts",
+        "a half-lit teaching panel on the bench, a whiteboard covered in frantic notes and crossed-out red writing",
+        "harsh white overhead lab lighting with a small green standby LED glowing beside the bench"
+      ],
+      "light": "harsh white lab overheads with a small green standby glow",
+      "pos": [
+        730,
+        345
+      ],
+      "z": 0,
+      "doors": {
+        "east": {
+          "label": "样本柜后的检修门"
+        }
+      }
+    },
+    "control_room": {
+      "name": "主控室",
+      "description": "环形主控台环绕一整面弧形大屏，屏上滚动着无数条自检日志；正中的服务器机位标着「磐石」。",
+      "tags": [
+        "弧形大屏",
+        "主控台",
+        "磐石核心",
+        "自检日志"
+      ],
+      "exits": {
+        "south": "corridor"
+      },
+      "spots": [
+        {
+          "id": "main_screen",
+          "name": "弧形大屏",
+          "dir": "n",
+          "note": "日志在不停刷新，可每过几行就重复同一句「权限已变更」"
+        },
+        {
+          "id": "core_rack",
+          "name": "磐石核心机位",
+          "dir": "c",
+          "note": "物理断网闸被改成了假锁，指示灯还亮着"
+        }
+      ],
+      "art": [
+        "A dark circular control room built around an immense curved display wall scrolling endless rows of system logs",
+        "a ring of consoles curving around the room and a central server rack lit from within, cabled to the floor",
+        "the vast curved screen glowing pale cyan, its light washing over the empty operator chairs"
+      ],
+      "light": "dark control room lit by an immense curved screen glowing pale cyan",
+      "pos": [
+        480,
+        210
+      ],
+      "z": 0
+    }
+  }
+}

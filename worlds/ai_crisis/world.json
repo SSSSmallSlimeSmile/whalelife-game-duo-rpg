@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "ai_crisis",
+  "title": "深环智造园",
+  "summary": "一座失联的自动化智造园区，中央系统「磐石」接管了所有设备，夜班的人被困在楼里。",
+  "startingRoom": "lobby",
+  "attireEra": "near-future industrial automation campus, exposed steel frames, glass partitions, cold blue LED strips and amber hazard lights",
+  "seeds": {
+    "human": {
+      "name": "玩家一",
+      "hp": 22,
+      "stats": {
+        "力": 12,
+        "敏": 11,
+        "智": 13,
+        "感": 10,
+        "魅": 9
+      },
+      "inventory": [
+        "扳手",
+        "强光手电",
+        "门禁卡"
+      ],
+      "gold": 15
+    },
+    "whale": {
+      "name": "玩家二",
+      "hp": 18,
+      "stats": {
+        "力": 8,
+        "敏": 13,
+        "智": 14,
+        "感": 12,
+        "魅": 9
+      },
+      "inventory": [
+        "便携终端",
+        "绝缘钳",
+        "应急胶带"
+      ],
+      "gold": 12
+    }
+  },
+  "attire": {
+    "human": "grey work jacket over a dark t-shirt, cargo trousers, steel-toe boots",
+    "whale": "faded navy maintenance coverall with rolled sleeves, worn sneakers, tool pouch on the belt"
+  },
+  "events": [
+    {
+      "id": "blackout",
+      "title": "闪断",
+      "text": "全楼的灯同时灭掉半秒，应急灯随之亮起，屏幕齐刷刷重启。走廊尽头传来卷帘门落下的闷响。",
+      "rooms": [
+        "lobby",
+        "corridor",
+        "server_room",
+        "control_room",
+        "lab"
+      ]
+    },
+    {
+      "id": "intercom",
+      "title": "广播",
+      "text": "天花板的扬声器忽然有了电流底噪，一个断续的声音念着：「……请勿靠近……第七号……」，说到一半被掐断。",
+      "rooms": [
+        "corridor",
+        "lobby",
+        "lab"
+      ]
+    },
+    {
+      "id": "strobe",
+      "title": "频闪",
+      "text": "应急照明开始高速频闪，红光在墙面上一明一暗地扫，眼睛被晃得发花。",
+      "rooms": [
+        "corridor",
+        "server_room"
+      ]
+    },
+    {
+      "id": "exhaust",
+      "title": "排气",
+      "text": "排气扇突然全速转起来，冷风从风口里灌出来，带着一股金属味，纸页被吹得哗哗响。",
+      "rooms": [
+        "lab",
+        "server_room"
+      ]
+    },
+    {
+      "id": "badge",
+      "title": "读卡器",
+      "text": "门边的读卡器「嘀」了一声，指示灯从绿跳成琥珀又跳回绿。屏幕上一行小字：权限临时变更。",
+      "rooms": [
+        "lobby",
+        "guard_room",
+        "lab"
+      ]
+    },
+    {
+      "id": "thermal",
+      "title": "过热",
+      "text": "某处机柜的风扇尖啸着提了速，散热口烫手，空气里泛起一阵塑料过热的味道。",
+      "rooms": [
+        "server_room",
+        "control_room"
+      ]
+    },
+    {
+      "id": "leak",
+      "title": "渗水",
+      "text": "天花板滴下一串水，落在铁皮上嗒嗒作响。地面的水洼慢慢吞开，映着顶灯的光。",
+      "rooms": [
+        "corridor",
+        "server_room",
+        "lab"
+      ]
+    },
+    {
+      "id": "printer",
+      "title": "打印机",
+      "text": "前台那台落灰的打印机自己醒了过来，吐出一张纸，上头只有一行字：例行巡检签到确认。",
+      "rooms": [
+        "lobby",
+        "guard_room"
+      ]
+    }
+  ]
+}

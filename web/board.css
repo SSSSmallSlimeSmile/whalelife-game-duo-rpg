@@ -1954,3 +1954,6 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 
 /* 本地出图失败才露的「改用云端画这张」 */
 .wd-art-cloud { margin-left: 8px; }
+
+/* 剧本类型小标：跟在卡片标题身后 */
+.wd-genre { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid #c9b98d; background:#f7f0dd; color:#7a6326; font-size:12px; font-weight:400; vertical-align:middle; letter-spacing:.5px }
