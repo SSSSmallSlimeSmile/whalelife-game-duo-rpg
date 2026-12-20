@@ -109,6 +109,8 @@ export function gmSettings() {
     artModel: typeof raw?.artModel === 'string' ? raw.artModel.trim() : '',
     sceneMin: normalizeChars(raw?.sceneMin, SCENE_RANGE.min),
     sceneMax: normalizeChars(raw?.sceneMax, SCENE_RANGE.max),
+    askMin: askLength(raw)[0],
+    askMax: askLength(raw)[1],
   };
 }
 
@@ -400,6 +402,18 @@ function memoryBlock(memories, digest, actions, rooms, npcs, players, recalled =
 // 正文字数只是软区间：超了不砍、不提醒，写到这段事说完为止。区间在牌桌「设定」抽屉里改。
 export const SCENE_RANGE = { min: 150, max: 400 };
 
+// 问裁判答复的软区间（字数），也在设置页「体验」里改。
+export const ASK_RANGE = { min: 60, max: 200 };
+export function askLength(settings = {}) {
+  const pick = (v, fallback) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 20 && n <= 1000 ? n : fallback;
+  };
+  const lo = pick(settings.askMin, ASK_RANGE.min);
+  const hi = pick(settings.askMax, ASK_RANGE.max);
+  return lo < hi ? [lo, hi] : [hi, lo];
+}
+
 export function normalizeChars(value, fallback) {
   const n = Number(value);
   return Number.isInteger(n) && n >= 80 && n <= 2000 ? n : fallback;
@@ -638,6 +652,28 @@ function balancedJsonSlice(src) {
   return null;
 }
 
+// 模型有时忘了开头的 {"scene":"，直接写场面，后面接着 ","npcLines":[...] ...}
+// 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
+// 模型有时忘了开头的 {"scene":"，直接写场面，后面接着 ","npcLines":[...] ...}
+// 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
+const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'draw', 'memory', 'ending', 'end'];
+function repairHeadlessJson(src) {
+  const raw = String(src ?? '').trim();
+  if (!raw || raw.startsWith('{')) return null;
+  let idx = -1;
+  for (const field of HEADLESS_FIELDS) {
+    const k = raw.indexOf('","' + field + '":');
+    if (k >= 0 && (idx < 0 || k < idx)) idx = k;
+  }
+  if (idx < 0) return null;
+  const scene = raw.slice(0, idx);
+  const rest = raw.slice(idx + 2);
+  const last = rest.lastIndexOf('}');
+  if (last < 0) return null;
+  const candidate = '{"scene":' + JSON.stringify(scene) + ',' + rest.slice(0, last + 1);
+  try { JSON.parse(candidate); return candidate; } catch { return null; }
+}
+
 function cleanEvent(value) {
   if (!value || typeof value !== 'object') return null;
   const text = typeof value.text === 'string' ? value.text.trim().slice(0, 800) : '';
@@ -655,8 +691,14 @@ export function parseGm(text) {
   const end = t.lastIndexOf('}');
   if (start >= 0 && end > start) t = t.slice(start, end + 1);
   try { JSON.parse(t); } catch (firstError) {
-    const alt = balancedJsonSlice(text);
-    if (alt && alt !== t) { try { JSON.parse(alt); t = alt; } catch { /* 还是不行，走原来的兜底 */ } }
+    let fixed = repairHeadlessJson(text);
+    if (!fixed) {
+      const alt = balancedJsonSlice(text);
+      if (alt && alt !== t) {
+        try { const o = JSON.parse(alt); if (o && typeof o.scene === 'string') fixed = alt; } catch { /* 继续试 */ }
+      }
+    }
+    if (fixed) t = fixed;
   }
   try {
     const obj = JSON.parse(t);

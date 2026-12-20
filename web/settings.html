@@ -187,6 +187,14 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       <div class="hint" id="sceneLenHint">正在读…</div>
       <div class="saves"><button id="sceneLenSave">存正文长度</button></div>
     </section>
+
+    <section class="sec" data-tab="exp">
+      <h2>问裁判答复长度<span class="tag">下一回合生效</span></h2>
+      <label class="row"><span>最少</span><input id="askMin" type="number" min="20" max="1000" style="width:6.5em"> <span class="hint">字，问裁判时它回的那段场面</span></label>
+      <label class="row"><span>最多</span><input id="askMax" type="number" min="20" max="1000" style="width:6.5em"> <span class="hint">超了不砍，只是给个大概目标</span></label>
+      <div class="hint" id="askLenHint">正在读…</div>
+      <div class="saves"><button id="askLenSave">存答复长度</button></div>
+    </section>
     <section class="sec" data-tab="exp">
       <h2>行为尺度<span class="tag">下一回合生效</span></h2>
       <p class="hint">管桌上那位同伴把这个世界当得多真：0 只当戏里人，不认桌外的话；3 照做不拦——还是戏里那个他，但你要什么就配合。</p>
@@ -1069,7 +1077,10 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
     }
   });
 
-  // —— 正文长度 ——
+  // —— 正文长度 / 问裁判答复长度 ——
+  const askMinInput = document.getElementById('askMin');
+  const askMaxInput = document.getElementById('askMax');
+  const askLenHintEl = document.getElementById('askLenHint');
   const minInput = document.getElementById('sceneMin');
   const maxInput = document.getElementById('sceneMax');
   const lenHint = document.getElementById('sceneLenHint');
@@ -1081,6 +1092,9 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
       if (Number.isFinite(Number(data.sceneMin))) minInput.value = String(data.sceneMin);
       if (Number.isFinite(Number(data.sceneMax))) maxInput.value = String(data.sceneMax);
       lenHint.textContent = '现在 ' + minInput.value + ' 到 ' + maxInput.value + ' 字。';
+      if (Number.isFinite(Number(data.askMin))) askMinInput.value = String(data.askMin);
+      if (Number.isFinite(Number(data.askMax))) askMaxInput.value = String(data.askMax);
+      askLenHintEl.textContent = '现在 ' + askMinInput.value + ' 到 ' + askMaxInput.value + ' 字。';
     })
     .catch(error => { lenHint.textContent = '读不到正文长度：' + (error?.message || error); });
   lenSave.addEventListener('click', async () => {
@@ -1100,6 +1114,23 @@ document.getElementById('backTableLink').addEventListener('click', function (e) 
       lenHint.textContent = '没存上：' + (error?.message || error);
     } finally {
       lenSave.disabled = false;
+    }
+  });
+
+  document.getElementById('askLenSave').addEventListener('click', async () => {
+    askLenHintEl.textContent = '保存中…';
+    try {
+      const res = await fetch(BASE + 'settings/gm', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ askMin: Number(askMinInput.value), askMax: Number(askMaxInput.value) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data?.ok) throw Error(data?.error || ('HTTP ' + res.status));
+      if (Number.isFinite(Number(data.askMin))) askMinInput.value = String(data.askMin);
+      if (Number.isFinite(Number(data.askMax))) askMaxInput.value = String(data.askMax);
+      askLenHintEl.textContent = '存好了，现在 ' + askMinInput.value + ' 到 ' + askMaxInput.value + ' 字，下一回合生效。';
+    } catch (error) {
+      askLenHintEl.textContent = '没存上：' + (error?.message || error);
     }
   });
 

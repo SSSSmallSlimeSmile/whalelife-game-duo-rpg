@@ -223,6 +223,8 @@ export async function apply(ctx: any) {
           artModel: cur.artModel,
           sceneMin: cur.sceneMin,
           sceneMax: cur.sceneMax,
+          askMin: cur.askMin,
+          askMax: cur.askMax,
           name: DETAIL_LEVELS[cur.detail]?.name ?? '',
           hint: detailHint(cur.detail),
           contentName: CONTENT_LEVELS[cur.content]?.name ?? '',
@@ -236,7 +238,7 @@ export async function apply(ctx: any) {
           defaultModel: defaultModelId() || models[0]?.id || '',
         };
       };
-      const keys = ['detail', 'content', 'behavior', 'model', 'artModel', 'sceneMin', 'sceneMax'];
+      const keys = ['detail', 'content', 'behavior', 'model', 'artModel', 'sceneMin', 'sceneMax', 'askMin', 'askMax'];
       if (!keys.some(k => Object.hasOwn(payload, k))) {
         const snap = await snapshot();
         send(200, { ok: true, ...snap, isDefault: snap.detail === 1 && snap.content === 0 && !snap.model && !snap.artModel });
@@ -280,6 +282,20 @@ export async function apply(ctx: any) {
         if (min >= max) throw Error('最少字数得小于最多字数');
         back.sceneMin = min;
         back.sceneMax = max;
+      }
+      // 问裁判答复长度：同样是软区间，默认 60 到 200 字。
+      if (Object.hasOwn(payload, 'askMin') || Object.hasOwn(payload, 'askMax')) {
+        const pick = (key: string, fallback: number) => {
+          const value = Object.hasOwn(payload, key) ? payload[key] : saved?.[key] ?? fallback;
+          const n = Number(value);
+          if (!Number.isInteger(n) || n < 20 || n > 1000) throw Error('答复长度只能是 20 到 1000 的整数');
+          return n;
+        };
+        const min = pick('askMin', 60);
+        const max = pick('askMax', 200);
+        if (min >= max) throw Error('最少字数得小于最多字数');
+        back.askMin = min;
+        back.askMax = max;
       }
       await writeFile(SETTINGS_PATH, JSON.stringify(back, null, 2) + '\n', 'utf8');
       const reread = JSON.parse(await readFile(SETTINGS_PATH, 'utf8'));

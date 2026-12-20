@@ -1477,7 +1477,6 @@ function openSettings() {
 // 补充描述在子插件暂存，平台只收到原动作编号。
 const FREE_VERBS = [
   { id: 'look', label: '察看' },
-  { id: 'search', label: '搜查' },
   { id: 'listen', label: '听' },
   { id: 'move', label: '走' },
   { id: 'talk', label: '搭话' },
@@ -1904,19 +1903,21 @@ function askForEvent(event, asks) {
 function roundTimeline(match) {
   const { byRound, rounds } = groupEvents(match);
   if (!rounds.length) return null;
-  const round = rounds[rounds.length - 1];
   const box = el('div', 'wd-timeline');
   box.id = 'wd-timeline';
-  const block = el('div', 'wd-tl-block');
-  block.append(el('div', 'wd-tl-round', '第 ' + round + ' 轮'));
   const asks = match?.view?.board?.asks ?? [];
-  for (const event of byRound.get(round)) {
-    block.append(tlLine(event));
-    const ask = askForEvent(event, asks);
-    const card = ask ? askReplyCard(ask) : null;
-    if (card) block.append(card);
+  // 最近两轮展开在正文，更早的收进「前情」。
+  for (const round of rounds.slice(-2)) {
+    const block = el('div', 'wd-tl-block');
+    block.append(el('div', 'wd-tl-round', '第 ' + round + ' 轮'));
+    for (const event of byRound.get(round)) {
+      block.append(tlLine(event));
+      const ask = askForEvent(event, asks);
+      const card = ask ? askReplyCard(ask) : null;
+      if (card) block.append(card);
+    }
+    box.append(block);
   }
-  box.append(block);
   return box;
 }
 
@@ -4608,13 +4609,12 @@ export function renderBoard({ match, board, details, preview = false } = {}) {
   const archive = el('div', 'wd-archive');
   if (!preview) {
     const { byRound, rounds } = groupEvents(match);
-    const latestRound = rounds.length ? rounds[rounds.length - 1] : null;
     const narrativeNow = String(scene.narrative ?? '').trim();
     const past = historyRounds(scene);
     const pastByRound = new Map(past.map(entry => [entry.round, entry]));
-    const olderRounds = [...new Set([...rounds, ...past.map(entry => entry.round)])]
-      .filter(round => round !== latestRound)
-      .sort((a, b) => a - b);
+    const allRounds = [...new Set([...rounds, ...past.map(entry => entry.round)])].sort((a, b) => a - b);
+    const recentRounds = new Set(allRounds.slice(-2));
+    const olderRounds = allRounds.filter(round => !recentRounds.has(round));
     const entries = [];
     for (const round of olderRounds) {
       const events = byRound.get(round) ?? [];

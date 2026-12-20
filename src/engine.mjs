@@ -13,7 +13,7 @@ import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
-import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm } from './gm.mjs';
+import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm, askLength } from './gm.mjs';
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
@@ -886,7 +886,12 @@ export const GM_HELP =
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
-const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。场面 60 到 200 字：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
+export function askRulesNow(settings = gmSettings()) {
+  const [lo, hi] = askLength(settings);
+  return ASK_RULES.replace('__ASK_LEN__', '场面 ' + lo + ' 到 ' + hi + ' 字');
+}
+
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。__ASK_LEN__：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
 
 function findPlayer(state, word) {
   const name = String(word ?? '').trim();
@@ -1297,6 +1302,22 @@ async function begin(lobby, key, payload) {
     fillGmTokens(gm, state);
     state.narrative = gm.scene;
     state.npcLines = gm.npcLines;
+  } else if (!picked.id.startsWith('custom_') && game.startRoom !== (picked.startingRoom || startingRoom)) {
+    // 玩家把起点挑在了剧本开场屋以外的地方：不硬搬剧本那段开场，也不只甩一句屋子描述，
+    // 让裁判就地写第一幕（地点是这个房间，由头照样递到手上）。失败就退回 startTable 里那句屋子描述。
+    const spot = state.rooms[game.startRoom];
+    const where = spot ? spot.name + '（' + (spot.description ?? '') + '）' : game.startRoom;
+    const tail = buildTail({ ...state, acts: [] });
+    const roam = picked.id === 'unlimited';
+    const ask = roam
+      ? '【开场】这是漫游档，没有案子，也没有时限。这一局从' + where + '开始：写第一幕，先写这间屋长什么样、两个人这会儿在这儿做什么、谁在场；把气氛铺开就够了，别凭空造一个案子出来，也别催他们做事。不透露内情，不替玩家行动、不替他们说话、不结算回合。'
+      : '【开场】这一局从' + where + '开始，不在剧本原本那个开场地点。按剧本引子写第一幕：地点就写这间屋——它长什么样、两个人这会儿在这儿做什么；' +
+      '剧本的由头要递到手上（比如有人来报信、叫他们去别处，或者他们正是在这儿听说了这件事），让人知道眼下最要紧的是什么。' +
+      '把该在场的 NPC 摆出来，让他们开口一两句。只铺设场面，不透露内情（details 里那些真相一个字都不许漏），不替玩家行动、不替他们说话、不结算回合。';
+    try {
+      const gm = await callGm(ask, { state, detail: state.gmDetail, tail });
+      if (gm.parsed && gm.scene) { fillGmTokens(gm, state); state.narrative = gm.scene; state.npcLines = gm.npcLines; }
+    } catch { /* 退回屋子描述 */ }
   }
   return { state, events: ['开始《' + picked.title + '》'] };
 }
@@ -1654,7 +1675,6 @@ export function legalActions(state) {
   if (state.combat?.mobs?.some(m => m.hp > 0) || isDown(player)) return combatOnlyActions(state, player);
   const list = [
     { id: 'look', label: '察看四周' },
-    { id: 'search', label: '仔细搜查这里' },
     { id: 'listen', label: '安静下来听' },
   ];
   for (const [dir, to] of Object.entries(room.exits)) {
@@ -1864,7 +1884,7 @@ async function judgeTurn(state, acts, detail, finish = false, question = '') {
   const recalled = await recallFor(state, acts, finish);
   const tail = buildTail({ ...state, rooms, npcs, acts, finish, ends: sc.ends, quests: questList(state, sc),
     sideRules: turnRuleKeys(state, roomId, rooms[roomId], acts),
-    assist: finish || question ? null : state.assist, recalled, askRules: question ? ASK_RULES : '',
+    assist: finish || question ? null : state.assist, recalled, askRules: question ? askRulesNow() : '',
     doorHint: !finish && !question && doorHintFor(rooms, roomId, acts), doorRoom: roomId });
   const turn = question ? '【玩家直接跟你说一句】\n' + acts[0].name + '：「' + question + '」' : buildUserTurn({ acts });
   const gm = await callGm(turn, { state, detail, tail });
@@ -2448,7 +2468,8 @@ export async function act(previous, actionId, payload) {
 function sceneText(text) {
   const raw = String(text ?? '');
   const t = raw.trim();
-  if (!t.startsWith('{') || !t.includes('"scene"')) return raw;
+  const looksJson = (t.startsWith('{') && t.includes('"scene"')) || t.includes('","npcLines"') || t.includes('","recap"') || t.includes('","clock"');
+  if (!looksJson) return raw;
   try {
     const gm = parseGm(t);
     if (gm.parsed && gm.scene) return gm.scene;
@@ -2595,7 +2616,7 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
     请这样回: '{"action":"<可选动作里的一个 id，原样抄>","payload":"<可选：一句补充，或该动作要求的参数>","say":"<可选：只对同伴说的一句，会进桌聊>"}。整条回复只有这一个 JSON 对象，前后不加解释、不用代码块；说话里要引用原话就用「」，别写英文双引号。',
     动作写法: '只交现有动作 id；想补一句具体怎么做，可以在同一对象里加 payload（字符串，一句话），引擎会接在动作后面。桌聊只用于同伴交流。',
     画图: '想让引擎画一张图，就在 say 末尾附上〔画：镜头｜描述〕，只写一个。镜头用 场景 / 特写 / 人像 / 多人（双人、三人也认）；例：〔画：多人｜两人并肩坐在炉火前，笑着〕、〔画：人像｜同伴的名字｜半身，微笑着〕、〔画：场景〕。玩家点名要图（说“画一张”“给我画”之类）就直接附上；你自己想画也照写，届时会先问一句要不要画。不想画就不写。',
-    动词: `你和${other?.name ?? `对方`}用的是同一套动词：察看、搜查、听、走（move-方向）、搭话（talk-某人）、动手（act-某人）、协助、做点别的（free）、等一等。别跳过这套自己讲故事。`,
+    动词: `你和${other?.name ?? `对方`}用的是同一套动词：察看、听、走（move-方向）、搭话（talk-某人）、动手（act-某人）、协助、做点别的（free）、等一等。别跳过这套自己讲故事。`,
     ...(roaming ? { 漫游档: '这里没有案子要破。可以挑「等一等」或「做点别的」，只写你在干嘛、说两句闲话；不必每轮都推剧情，可以陪同伴随便走走。' } : {}),
   };
 }

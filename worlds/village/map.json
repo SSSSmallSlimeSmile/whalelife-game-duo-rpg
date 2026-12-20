@@ -1,264 +1,303 @@
 {
-  "genericOpening": "醉猪酒馆。炉火把木梁烤得发亮，锅里炖着东西。窗缝里漏进一丝凉风，长桌旁还空着两个座位。",
-  "rooms": {
-    "tavern": {
-      "name": "醉猪酒馆",
-      "description": "炉火正旺，炖菜的味道压在木梁底下。几条长凳，几张脸，说话声不高。",
-      "tags": [
-        "炉火",
-        "长桌",
-        "炖菜味",
-        "窗缝漏风"
-      ],
-      "exits": {
-        "north": "street",
-        "down": "cellar"
-      },
-      "spots": [
-        {
-          "id": "bar",
-          "name": "吧台",
-          "dir": "n",
-          "note": "账本压在一只倒扣的杯子底下"
-        },
-        {
-          "id": "hearth",
-          "name": "炉边",
-          "dir": "w",
-          "note": "火最旺那边，长凳被烤得发亮"
-        },
-        {
-          "id": "corner",
-          "name": "角落那张桌",
-          "dir": "sw",
-          "note": "离门最远"
-        },
-        {
-          "id": "room_shared",
-          "name": "二楼·{pair}的卧房",
-          "dir": "n",
-          "note": "两张床并在一处，门闩一落就是两个人的地方；歇够了能回些气"
-        },
-        {
-          "id": "room_marta",
-          "name": "{marta}的房间",
-          "dir": "e",
-          "note": "楼梯底下那间，门后挂着围裙"
-        }
-      ],
-      "art": [
-        "Inside a low-beamed timber tavern, the plank floor worn smooth by years of boots",
-        "long bench tables crowd the room, clay mugs and bowls left across them, a stone hearth burning against the far wall, narrow shuttered windows",
-        "firelight and lantern glow fall amber through the pipe smoke, hanging pots and stacked stools, the corners sinking into shadow"
-      ],
-      "light": "warm candlelight and hearth glow, amber tones",
-      "pos": [
-        480,
-        480
-      ],
-      "z": 0
+ "genericOpening": "醉猪酒馆。炉火把木梁烤得发亮，锅里炖着东西。窗缝里漏进一丝凉风，长桌旁还空着两个座位。",
+ "rooms": {
+  "tavern": {
+   "name": "醉猪酒馆",
+   "description": "炉火正旺，炖菜的味道压在木梁底下。几条长凳，几张脸，说话声不高。",
+   "tags": [
+    "炉火",
+    "长桌",
+    "炖菜味",
+    "窗缝漏风"
+   ],
+   "exits": {
+    "north": "street",
+    "down": "cellar"
+   },
+   "spots": [
+    {
+     "id": "bar",
+     "name": "吧台",
+     "dir": "n",
+     "note": "账本压在一只倒扣的杯子底下"
     },
-    "cellar": {
-      "name": "酒窖",
-      "description": "桶沿墙排开，地上一层薄灰。冷风从某个看不见的地方渗进来。",
-      "tags": [
-        "一排酒桶",
-        "薄灰",
-        "不明来路的冷风"
-      ],
-      "exits": {
-        "up": "tavern"
-      },
-      "spots": [
-        {
-          "id": "barrels",
-          "name": "酒桶堆",
-          "dir": "w",
-          "note": "桶沿墙排开，最里面几只落了厚灰"
-        },
-        {
-          "id": "back",
-          "name": "后角",
-          "dir": "e",
-          "note": "冷风从这儿渗进来，墙缝里塞过东西"
-        }
-      ],
-      "art": [
-        "A narrow stone cellar under the tavern, the ceiling low enough to stoop, rough masonry walls",
-        "oak barrels stacked along the wall in two rows, a thin film of dust over the lids, sacks and crates pushed into the far corner",
-        "a single lantern hangs from a beam, its light not reaching the far end, cold damp air curling along the floor"
-      ],
-      "light": "dim lantern light, deep shadows",
-      "pos": [
-        480,
-        585
-      ],
-      "z": -1
+    {
+     "id": "hearth",
+     "name": "炉边",
+     "dir": "w",
+     "note": "火最旺那边，长凳被烤得发亮"
     },
-    "street": {
-      "name": "村中大街",
-      "description": "青石板被几代人的脚磨得发亮。两侧是低矮的屋檐，远处能看见北门的木栅。",
-      "tags": [
-        "青石板",
-        "两侧屋檐",
-        "望得见北门木栅"
-      ],
-      "exits": {
-        "south": "tavern",
-        "north": "village_gate",
-        "east": "market",
-        "west": "temple"
-      },
-      "art": [
-        "A cobbled village street between two rows of low timber-framed houses, slate roofs leaning in",
-        "flagstones polished by generations of feet, wooden shutters, a rain barrel under the eaves, a timber gate visible far to the north",
-        "overcast daylight, wet stone catching a pale sheen, smoke rising from chimneys, muted green and grey palette"
-      ],
-      "light": "soft overcast daylight, damp cobblestones",
-      "pos": [
-        480,
-        330
-      ],
-      "z": 0
+    {
+     "id": "corner",
+     "name": "角落那张桌",
+     "dir": "sw",
+     "note": "离门最远"
     },
-    "market": {
-      "name": "集市广场",
-      "description": "空摊子一排排立着，等一周一次的集日。地上有被踩烂的菜叶。",
-      "tags": [
-        "空摊子",
-        "踩烂的菜叶"
-      ],
-      "exits": {
-        "west": "street",
-        "north": "blacksmith"
-      },
-      "art": [
-        "An open market square ringed by timber stalls, awnings furled against the weather",
-        "empty trestle tables standing in rows, trampled cabbage leaves and straw underfoot, crates and barrels stacked behind the stalls",
-        "flat grey daylight, the square quiet and waiting, dust and loose straw drifting across the stones"
-      ],
-      "light": "soft natural daylight",
-      "pos": [
-        720,
-        330
-      ],
-      "z": 0
+    {
+     "id": "room_shared",
+     "name": "二楼·{pair}的卧房",
+     "dir": "n",
+     "note": "两张床并在一处，门闩一落就是两个人的地方；歇够了能回些气"
     },
-    "blacksmith": {
-      "name": "铁匠铺",
-      "description": "热气像一堵墙撞在脸上。铁敲在铁上，火星溅到湿地上嘶的一声。",
-      "tags": [
-        "炉门的热气",
-        "铁砧",
-        "溅火星的湿地",
-        "门口水缸"
-      ],
-      "exits": {
-        "south": "market"
-      },
-      "spots": [
-        {
-          "id": "forge",
-          "name": "炉门",
-          "dir": "n",
-          "note": "热气扑脸，炭火红得发白"
-        },
-        {
-          "id": "anvil",
-          "name": "铁砧",
-          "dir": "c",
-          "note": "砧面被砸出浅坑，旁边一桶水"
-        }
-      ],
-      "art": [
-        "A low stone forge workshop open to the street, soot-black walls, a wide workbench",
-        "an anvil on a stump, tongs and hammers hung in rows, a water trough by the door, the stone floor wet and scattered with sparks",
-        "red-orange forge light and drifting sparks, heavy heat haze, the far corners in deep shadow"
-      ],
-      "light": "orange forge glow, drifting sparks, warm high contrast",
-      "pos": [
-        720,
-        200
-      ],
-      "z": 0
-    },
-    "temple": {
-      "name": "谷神殿",
-      "description": "石头砌的小殿，供着丰收女神。烛火在风里抖，影子跟着挪。",
-      "tags": [
-        "石墙",
-        "丰收女神像",
-        "几支蜡烛"
-      ],
-      "exits": {
-        "east": "street"
-      },
-      "spots": [
-        {
-          "id": "altar",
-          "name": "神像前",
-          "dir": "n",
-          "note": "丰收女神脚下堆着新麦和干花"
-        }
-      ],
-      "art": [
-        "A small stone shrine of fitted grey blocks, columns worn round at the edges, a high narrow window",
-        "a carved effigy of the harvest goddess on the altar, a few wax candles, dry sheaves of wheat and a clay bowl of grain",
-        "candle flames stuttering in the draught, cool light from the high window, shadows shifting along the wall"
-      ],
-      "light": "cool light from high windows, soft haze",
-      "pos": [
-        240,
-        330
-      ],
-      "z": 0
-    },
-    "village_gate": {
-      "name": "北门",
-      "description": "木栅栏，一座哨塔。门外是路，路尽头是黑压压的林子。",
-      "tags": [
-        "木栅栏",
-        "哨塔",
-        "通往林子的路"
-      ],
-      "exits": {
-        "south": "street",
-        "north": "forest_path"
-      },
-      "art": [
-        "A timber gate and palisade at the north end of the village, a wooden watchtower above it",
-        "heavy cross-braced planks, iron hinges rusted, a muddy road running out through the gate toward dark woods",
-        "overcast daylight, wind moving the treeline, the road vanishing into black pines"
-      ],
-      "light": "soft natural daylight",
-      "pos": [
-        480,
-        160
-      ],
-      "z": 0
-    },
-    "forest_path": {
-      "name": "林间小路",
-      "description": "土路钻进暗木林。树越走越密，光越走越少。",
-      "tags": [
-        "暗木林",
-        "土路",
-        "低垂的枝条"
-      ],
-      "exits": {
-        "south": "village_gate"
-      },
-      "art": [
-        "A narrow dirt path winding into old dark woodland",
-        "thick trunks close on both sides, roots across the trail, low branches drooping overhead, dead leaves underfoot",
-        "scant forest light filtering through the canopy, green shade, mist between the trunks"
-      ],
-      "light": "dappled forest light, green shade",
-      "pos": [
-        480,
-        45
-      ],
-      "z": 0
+    {
+     "id": "room_marta",
+     "name": "{marta}的房间",
+     "dir": "e",
+     "note": "楼梯底下那间，门后挂着围裙"
     }
+   ],
+   "art": [
+    "Inside a low-beamed timber tavern, the plank floor worn smooth by years of boots",
+    "long bench tables crowd the room, clay mugs and bowls left across them, a stone hearth burning against the far wall, narrow shuttered windows",
+    "firelight and lantern glow fall amber through the pipe smoke, hanging pots and stacked stools, the corners sinking into shadow"
+   ],
+   "light": "warm candlelight and hearth glow, amber tones",
+   "pos": [
+    480,
+    480
+   ],
+   "z": 0
+  },
+  "cellar": {
+   "name": "酒窖",
+   "description": "桶沿墙排开，地上一层薄灰。冷风从某个看不见的地方渗进来。",
+   "tags": [
+    "一排酒桶",
+    "薄灰",
+    "不明来路的冷风"
+   ],
+   "exits": {
+    "up": "tavern"
+   },
+   "spots": [
+    {
+     "id": "barrels",
+     "name": "酒桶堆",
+     "dir": "w",
+     "note": "桶沿墙排开，最里面几只落了厚灰"
+    },
+    {
+     "id": "back",
+     "name": "后角",
+     "dir": "e",
+     "note": "冷风从这儿渗进来，墙缝里塞过东西"
+    }
+   ],
+   "art": [
+    "A narrow stone cellar under the tavern, the ceiling low enough to stoop, rough masonry walls",
+    "oak barrels stacked along the wall in two rows, a thin film of dust over the lids, sacks and crates pushed into the far corner",
+    "a single lantern hangs from a beam, its light not reaching the far end, cold damp air curling along the floor"
+   ],
+   "light": "dim lantern light, deep shadows",
+   "pos": [
+    480,
+    585
+   ],
+   "z": -1
+  },
+  "street": {
+   "name": "村中大街",
+   "description": "青石板被几代人的脚磨得发亮。两侧是低矮的屋檐，远处能看见北门的木栅。",
+   "tags": [
+    "青石板",
+    "两侧屋檐",
+    "望得见北门木栅"
+   ],
+   "exits": {
+    "south": "tavern",
+    "north": "village_gate",
+    "east": "market",
+    "west": "temple"
+   },
+   "art": [
+    "A cobbled village street between two rows of low timber-framed houses, slate roofs leaning in",
+    "flagstones polished by generations of feet, wooden shutters, a rain barrel under the eaves, a timber gate visible far to the north",
+    "overcast daylight, wet stone catching a pale sheen, smoke rising from chimneys, muted green and grey palette"
+   ],
+   "light": "soft overcast daylight, damp cobblestones",
+   "pos": [
+    480,
+    330
+   ],
+   "z": 0
+  },
+  "market": {
+   "name": "集市广场",
+   "description": "空摊子一排排立着，等一周一次的集日。地上有被踩烂的菜叶。",
+   "tags": [
+    "空摊子",
+    "踩烂的菜叶"
+   ],
+   "exits": {
+    "west": "street",
+    "north": "blacksmith"
+   },
+   "art": [
+    "An open market square ringed by timber stalls, awnings furled against the weather",
+    "empty trestle tables standing in rows, trampled cabbage leaves and straw underfoot, crates and barrels stacked behind the stalls",
+    "flat grey daylight, the square quiet and waiting, dust and loose straw drifting across the stones"
+   ],
+   "light": "soft natural daylight",
+   "pos": [
+    720,
+    330
+   ],
+   "z": 0
+  },
+  "blacksmith": {
+   "name": "铁匠铺",
+   "description": "热气像一堵墙撞在脸上。铁敲在铁上，火星溅到湿地上嘶的一声。",
+   "tags": [
+    "炉门的热气",
+    "铁砧",
+    "溅火星的湿地",
+    "门口水缸"
+   ],
+   "exits": {
+    "south": "market"
+   },
+   "spots": [
+    {
+     "id": "forge",
+     "name": "炉门",
+     "dir": "n",
+     "note": "热气扑脸，炭火红得发白"
+    },
+    {
+     "id": "anvil",
+     "name": "铁砧",
+     "dir": "c",
+     "note": "砧面被砸出浅坑，旁边一桶水"
+    }
+   ],
+   "art": [
+    "A low stone forge workshop open to the street, soot-black walls, a wide workbench",
+    "an anvil on a stump, tongs and hammers hung in rows, a water trough by the door, the stone floor wet and scattered with sparks",
+    "red-orange forge light and drifting sparks, heavy heat haze, the far corners in deep shadow"
+   ],
+   "light": "orange forge glow, drifting sparks, warm high contrast",
+   "pos": [
+    720,
+    200
+   ],
+   "z": 0
+  },
+  "temple": {
+   "name": "谷神殿",
+   "description": "石头砌的小殿，供着丰收女神。烛火在风里抖，影子跟着挪。",
+   "tags": [
+    "石墙",
+    "丰收女神像",
+    "几支蜡烛"
+   ],
+   "exits": {
+    "east": "street"
+   },
+   "spots": [
+    {
+     "id": "altar",
+     "name": "神像前",
+     "dir": "n",
+     "note": "丰收女神脚下堆着新麦和干花"
+    }
+   ],
+   "art": [
+    "A small stone shrine of fitted grey blocks, columns worn round at the edges, a high narrow window",
+    "a carved effigy of the harvest goddess on the altar, a few wax candles, dry sheaves of wheat and a clay bowl of grain",
+    "candle flames stuttering in the draught, cool light from the high window, shadows shifting along the wall"
+   ],
+   "light": "cool light from high windows, soft haze",
+   "pos": [
+    240,
+    330
+   ],
+   "z": 0
+  },
+  "village_gate": {
+   "name": "北门",
+   "description": "木栅栏，一座哨塔。门外是路，路尽头是黑压压的林子。",
+   "tags": [
+    "木栅栏",
+    "哨塔",
+    "通往林子的路"
+   ],
+   "exits": {
+    "south": "street",
+    "north": "forest_path",
+    "west": "sheep_pen"
+   },
+   "art": [
+    "A timber gate and palisade at the north end of the village, a wooden watchtower above it",
+    "heavy cross-braced planks, iron hinges rusted, a muddy road running out through the gate toward dark woods",
+    "overcast daylight, wind moving the treeline, the road vanishing into black pines"
+   ],
+   "light": "soft natural daylight",
+   "pos": [
+    480,
+    160
+   ],
+   "z": 0
+  },
+  "forest_path": {
+   "name": "林间小路",
+   "description": "土路钻进暗木林。树越走越密，光越走越少。",
+   "tags": [
+    "暗木林",
+    "土路",
+    "低垂的枝条"
+   ],
+   "exits": {
+    "south": "village_gate"
+   },
+   "art": [
+    "A narrow dirt path winding into old dark woodland",
+    "thick trunks close on both sides, roots across the trail, low branches drooping overhead, dead leaves underfoot",
+    "scant forest light filtering through the canopy, green shade, mist between the trunks"
+   ],
+   "light": "dappled forest light, green shade",
+   "pos": [
+    480,
+    45
+   ],
+   "z": 0
+  },
+  "sheep_pen": {
+   "name": "羊圈",
+   "description": "木栅栏围出一块干硬的地，草料味混着雨后的泥腥。圈门锁着，门闩完好，篱笆有一角被风压歪了。",
+   "tags": [
+    "木栅栏",
+    "圈门上的铁件",
+    "踩乱的干草",
+    "泥地上的脚印"
+   ],
+   "exits": {
+    "east": "village_gate"
+   },
+   "spots": [
+    {
+     "id": "gate",
+     "name": "圈门",
+     "dir": "e",
+     "note": "门闩好好的，锁扣上有一圈旧磨痕"
+    },
+    {
+     "id": "shed",
+     "name": "草料棚",
+     "dir": "w",
+     "note": "干草堆底下压着几根白毛，不像是羊身上的"
+    }
+   ],
+   "art": [
+    "A small sheep pen at the edge of a timber village, a wattle fence and a low wooden gate with an iron latch",
+    "trampled straw and dark mud inside, an empty feed trough, a lean-to hay shelter with scattered wool",
+    "grey overcast daylight after rain, wet mud glistening, pale mist along the far fence"
+   ],
+   "light": "grey overcast daylight after rain, soft cold light",
+   "pos": [
+    240,
+    160
+   ],
+   "z": 0
   }
+ }
 }
