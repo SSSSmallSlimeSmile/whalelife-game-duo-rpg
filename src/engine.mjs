@@ -13,7 +13,7 @@ import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
-import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, callDraw, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm, askLength } from './gm.mjs';
+import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm, askLength } from './gm.mjs';
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
@@ -795,14 +795,17 @@ function dirWord(word) {
   return DIR_WORD[key] ?? '';
 }
 
-const clockPhases = ['清晨', '上午', '正午', '下午', '黄昏', '入夜', '夜', '深夜'];
-
 function readClock(value, fallback = { day: 1, phase: '夜', weather: '雨' }) {
   const { day, phase, weather } = value ?? {};
   // 开场的「雨」和「阴」等单字天气也有效。
-  if (!Number.isSafeInteger(day) || day < 1 || !clockPhases.includes(phase)
+  if (!Number.isSafeInteger(day) || day < 1 || !CLOCK_PHASES.includes(phase)
     || typeof weather !== 'string' || !/^\p{Script=Han}{1,6}$/u.test(weather.trim())) return fallback;
   return { day, phase, weather: weather.trim() };
+}
+
+function nextClock({ day, phase, weather }) {
+  const next = (CLOCK_PHASES.indexOf(phase) + 1) % CLOCK_PHASES.length;
+  return { day: next === 0 ? day + 1 : day, phase: CLOCK_PHASES[next], weather };
 }
 
 // ---------- GM 手记 ----------
@@ -1788,10 +1791,7 @@ function rollDice(notation, dc, bonus = 0) {
 
 // ---------- 结算 ----------
 
-// 插图提示词：单独的模型、单独的提示词，跟裁判那一路彻底分开。
-// 失败、超时、超时就返回空串——这一轮没画面可画，不让它拖垮结算。
-// 裁判那一路没给出画面词（模型空回、超时、回了个 NONE）时，引擎自己拼一句兜底：
-// 这间屋的三段画面 + 屋里有没有人。不让「这一轮没画面可画」变成死路。
+// 裁判没给画面词时，直接用房间画面和在场人数拼出重画提示词。
 function fallbackArtPrompt(state) {
   const roomId = state.players?.[0]?.room;
   const art = state.worldArt?.rooms?.[roomId]?.art;
@@ -1800,21 +1800,6 @@ function fallbackArtPrompt(state) {
   const who = here >= 2 ? 'two travellers stand together in the middle of the room'
     : here === 1 ? 'a lone figure stands in the middle of the room' : '';
   return [...art.map(s => String(s ?? '').trim()).filter(Boolean), who].filter(Boolean).join('. ');
-}
-
-async function drawFor(state, acts, scene) {
-  try {
-    const roomName = roomsOf(state)[state.players?.[0]?.room]?.name ?? '';
-    const out = await callDraw({
-      scene: scene || state.narrative || '',
-      acts: (acts ?? []).map(a => ({ name: a.name, label: a.label })),
-      clock: state.clock ?? null,
-      room: roomName,
-    });
-    return out || fallbackArtPrompt(state);
-  } catch {
-    return fallbackArtPrompt(state);
-  }
 }
 
 // 向量召回：拿这一轮的动作当查询，从记忆簿里捞几条相关的旧事。
@@ -1919,12 +1904,18 @@ async function judgeTurn(state, acts, detail, finish = false, question = '') {
   return gm;
 }
 
-function recordMemories(state, gm, log) {
+function recordMemories(state, gm, log, flagTexts) {
   state.memories ??= [];
   state.memoryDigest ??= '';
   const seen = new Set(state.memories.map(m => m.text));
   const older = '；' + state.memoryDigest.replace(/(?:^【前情·摘要】|；)第\d+-\d+轮：/g, '；') + '；';
-  let remaining = Math.max(0, 2 - state.memories.filter(m => m.round === state.round).length);
+  // 问裁判也能落线索。自动记的伏笔不占本轮两条手写记忆的额度。
+  let remaining = Math.max(0, 2 - state.memories.filter(m => m.round === state.round && m.kind !== '伏笔').length);
+  for (const text of flagTexts) {
+    if (seen.has(text)) continue;
+    seen.add(text);
+    state.memories.push({ round: state.round, kind: '伏笔', text, by: gm.recap || '' });
+  }
   let duplicates = 0, excess = 0;
   for (const { kind, text } of gm.memory ?? []) {
     if (seen.has(text) || older.includes('；' + text + '；')) { duplicates++; continue; }
@@ -2082,10 +2073,15 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
   applyGrowth(state, gm.growth, log, settle && !gm.finishing);
   state.gmChanges = [...log];
   state.flags ??= {};
+  const flagTexts = [];
   for (const [key, value] of Object.entries(gm.flags ?? {})) {
     if (!key.trim()) continue;
-    if (state.flags[key] !== String(value ?? '')) state.gmChanges.push(`线索：${key}（${value ?? ''}）`);
-    state.flags[key] = String(value ?? '');
+    const detail = String(value ?? '');
+    if (state.flags[key] !== detail) {
+      state.gmChanges.push(`线索：${key}（${detail}）`);
+      flagTexts.push(key + (detail ? '：' + detail : ''));
+      state.flags[key] = detail;
+    }
     log.push(`线索：${key}`);
   }
   if (settle) settleQuests(state, gm.quests, log);
@@ -2094,7 +2090,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     state.readyToEnd = gm.readyToEnd === true || gm.end === true;
     state.readyReason = state.readyToEnd ? gm.readyReason || gm.recap || '' : '';
   }
-  recordMemories(state, gm, log);
+  recordMemories(state, gm, log, flagTexts);
 }
 
 // 旧档保留原有顺序、进度和备注，只补本剧本的证据词。
@@ -2387,8 +2383,7 @@ export async function act(previous, actionId, payload) {
       state.narrative = composeNarrative(gm, { detail: detailLevel, names: state.players.map(p => p.name) });
       state.scene = gm.scene;
       state.npcLines = gm.npcLines;
-      // 插图提示词另调一次，模型和提示词都与裁判分开；失败不影响这一轮。
-      state.artPrompt = await drawFor(state, acts, state.scene);
+      state.artPrompt = gm.draw?.trim() || fallbackArtPrompt(state);
       state.ending = gm.ending || '这一局到此收手。';
       state.message = gm.recap || '这一局收尾了。';
       await finishGame(state, events, gm);
@@ -2468,10 +2463,9 @@ export async function act(previous, actionId, payload) {
       state.gmSceneLog = [];
     }
     state.scene = gm.scene;
-    state.clock = readClock(gm.clock, state.clock);
+    state.clock = readClock(gm.clock, nextClock(state.clock));
     state.npcLines = gm.npcLines;
-    // 插图提示词由另一次调用生成（可用另一个模型），页面上点了「画一张」才真去出图。
-    state.artPrompt = await drawFor(state, acts, gm.scene);
+    state.artPrompt = gm.draw?.trim() || fallbackArtPrompt(state);
     state.message = gm.recap || '这一轮结算完了。';
     if (!gm.parsed) {
       detail.push('（裁判这次没按格式回，整段当场面处理）');
