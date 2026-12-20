@@ -23,7 +23,7 @@ export const DEFAULT_VISUALS = {
       "seed": 111111
     },
     "whale": {
-      "look": "woman in her late twenties, black hair in a short blunt bob cut at the jawline, a faint crimson streak through the left fringe, red eyes, faint knowing half-smile, mature features, sharp jawline, slim",
+      "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, red inner hair layer showing as red locks at both sides of her face beneath the black hair, piercing red eyes, calm expression, tall and slender build, slender fingers",
       "attire": "auto",
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
       "seed": 222222
@@ -58,8 +58,13 @@ export function roleOf(name, seats = {}) {
   const n = String(name ?? '').trim();
   if (!n) return '';
   if (ROLE_KEYS.includes(n)) return n;
+  // 平台显示名常带括号注音（「勘（kan）」），传「勘」也该认。
+  const bare = text => String(text ?? '').replace(/\s*[（(][^()（）]*[)）]\s*$/, '').trim();
   for (const role of ROLE_KEYS) {
-    if (n === String(seats?.[role] ?? '').trim()) return role;
+    const seat = String(seats?.[role] ?? '').trim();
+    if (!seat) continue;
+    const bs = bare(seat);
+    if (n === seat || (bs && n === bs) || (bs && bare(n) === bs)) return role;
   }
   const legacy = LEGACY_KEYS.indexOf(n);
   return legacy >= 0 ? ROLE_KEYS[legacy] : '';
@@ -388,6 +393,9 @@ export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAU
     .map(scrub).filter(Boolean).join(', ');
 }
 
+// 动作描述里已经转身/背对了，就别再写「看着镜头」——两句并存模型会画成两个人。
+const turnsAway = line => /turning away|looking back|over the shoulders?|from behind|facing away|back view|back to (?:the )?(?:viewer|camera)|profile view/i.test(String(line ?? ''));
+
 export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {}, roomLight = '' }) {
   if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头类型不对');
   // 旧存档和旧前端还叫 duo，一律并到 group：多人同框，不预设性别构成。
@@ -435,7 +443,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       const sceneTail = [sceneHead(where), era, light].filter(Boolean).join(', ');
       return proseOf([
         'The frame holds ' + look + (wear ? ', dressed in ' + wear : ''),
-        [frameText, frame === 'free' ? '' : 'looking at the viewer', moodLine].filter(Boolean).join(', '),
+        [frameText, frame === 'free' || turnsAway(moodLine) ? '' : 'looking at the viewer', moodLine].filter(Boolean).join(', '),
         sceneTail,
       ]);
     }
@@ -447,7 +455,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       const era = outfit.key === 'modern' ? background : cards.attireEra;
       // 衣服交给自定义描述时，卡上那身就不再写进提示词，免得「衣服敞开」和「羊毛束腰外衣」打架。
       const wear = noOutfit ? '' : outfit.text;
-      return [prefix, 'solo', frameText, frame === 'free' ? '' : 'looking at viewer', '(' + look + ':1.2)', moodLine,
+      return [prefix, 'solo', frameText, frame === 'free' || turnsAway(moodLine) ? '' : 'looking at viewer', '(' + look + ':1.2)', moodLine,
         wear, 'detailed fabric', noOutfit ? '' : sceneHead(era), light].filter(Boolean).join(', ');
     }
     subject = '(' + look + ':1.2)';

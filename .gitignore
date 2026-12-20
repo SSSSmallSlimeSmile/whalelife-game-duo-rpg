@@ -7,6 +7,7 @@ models-cache.json
 
 # ===== 临时与备份 =====
 tmp/
+dist/
 backups/
 voice-cache/
 *.bak-*

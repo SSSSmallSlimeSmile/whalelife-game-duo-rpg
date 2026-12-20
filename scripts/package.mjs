@@ -52,6 +52,8 @@ const files = list.map(rel => {
     try {
       const vis = JSON.parse(buf.toString('utf8'));
       for (const card of Object.values(vis?.players ?? {})) { delete card.portrait; delete card.portraits; }
+      // 识别模型是本机模型服务里的 id，别台不一定有：清空 = 自动挑（否则别人点了识别会查不到模型）。
+      if ('lookModel' in vis) vis.lookModel = '';
       buf = Buffer.from(JSON.stringify(vis, null, 2) + '\n', 'utf8');
     } catch (error) { throw Error('visuals.json 解析失败，不能带着坏卡打包：' + error.message); }
   }

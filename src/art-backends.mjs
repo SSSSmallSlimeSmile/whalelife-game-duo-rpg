@@ -240,6 +240,9 @@ export async function drawImage(options, request = fetch) {
       negative.text = negative.text.replace(/\b(?:1boy|male)\b,?\s*/g, '');
     }
     if (kind === 'closeup') wf[inputs.negative[0]].inputs.text += ', (human face:1.5), eyes, portrait, people, person';
+    // 单人像：动作描述里带「转身回看」这种句子时，模型容易画成一背一正两个人；负向按住多人和多视角。
+    if (kind === 'portrait') wf[inputs.negative[0]].inputs.text += ', multiple people, multiple figures, extra person, duplicate person, two people, 2girls, 2boys, multiple views, split image, character sheet, turnaround, reference sheet, side by side';
+
     // 多人要一张同框的戏，不是两张竖图拼起来。模型很容易画成分屏，负向里按住。
     if ((kind === 'group' || kind === 'duo')) wf[inputs.negative[0]].inputs.text += ', split screen, two panels, diptych, side by side, divided image, comic panel, border, frame line, collage, two separate pictures, posing for the camera, photo pose, extra people, third person, extra character, crowd, background figures, duplicate person';
     // 全身 / 七分身：模型爱把画面推近成半身特写（人头大、身子被裁）；负向按住特写词，跟正向加权的构图词一起使劲。

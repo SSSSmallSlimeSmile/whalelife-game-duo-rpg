@@ -16,7 +16,7 @@ import { voiceProviders, voiceSay } from './src/voice.mjs';
 import {
   ART_LIGHTING, ART_STYLES, DEFAULT_LIGHTING, DEFAULT_STYLE, DEFAULT_VISUALS,
   backgroundPrompt, buildVisualPrompt, drawImage, faceMood, geminiProviders, IP_WORKFLOW, resolvedLight,
-  FRAMES, isPortraitSubject, namedPlayers, PARTIES, playerCard, readVisuals, roleOf, roomIds, SHOTS, workflowFile, writeVisuals,
+  FRAMES, isPortraitSubject, namedPlayers, PARTIES, playerCard, readVisuals, roleOf, SHOTS, workflowFile, writeVisuals,
 } from './src/visuals.mjs';
 import {
   BEHAVIOR_LEVELS,
@@ -797,21 +797,19 @@ export async function apply(ctx: any) {
     }
     const list = listModels() as any[];
     const wanted = String(payload?.model ?? '').trim();
-    let candidates: string[];
-    if (wanted) candidates = [wanted];
-    else {
-      const score = (m: any) => {
-        const t = [m.id, m.model, m.name].join(' ').toLowerCase();
-        if (t.includes('gemini')) return 4;
-        if (t.includes('vision') || /\bvl\b/.test(t)) return 3;
-        return 1;
-      };
-      const ordered = list.slice().sort((a: any, b: any) => score(b) - score(a)).map((m: any) => m.id);
-      const s0 = gmSettings();
-      const fallback = s0.artModel || s0.model;
-      candidates = ordered.slice(0, 4);
-      if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
-    }
+    // 自动挑的那份永远算出来：指定了模型先试它，它在这台机器上没有（别台带来的旧 id）就回落自动挑。
+    const score = (m: any) => {
+      const t = [m.id, m.model, m.name].join(' ').toLowerCase();
+      if (t.includes('gemini')) return 4;
+      if (t.includes('vision') || /\bvl\b/.test(t)) return 3;
+      return 1;
+    };
+    const ordered = list.slice().sort((a: any, b: any) => score(b) - score(a)).map((m: any) => m.id);
+    const s0 = gmSettings();
+    const fallbackModel = s0.artModel || s0.model;
+    const auto: string[] = ordered.slice(0, 4);
+    if (fallbackModel && !auto.includes(fallbackModel)) auto.push(fallbackModel);
+    const candidates: string[] = wanted ? [wanted, ...auto.filter((id: string) => id !== wanted)] : auto;
     if (!candidates.length) throw Error('宿主的模型服务里没有可用的聊天模型');
     // 前端可以勾掉「带入形象预设」：usePreset === false 就不带预设，纯靠这几张图。
     const preset = payload?.usePreset === false ? '' : (typeof card.lookPreset === 'string' ? card.lookPreset.trim() : '');
@@ -1398,7 +1396,8 @@ export async function apply(ctx: any) {
       const human = players.find(p => p?.role === 'human')?.name;
       const whale = players.find(p => p?.role === 'whale')?.name;
       seats = { human: String(human ?? ''), whale: String(whale ?? ''),
-        whaleLabel: match?.view?.players?.find((p: any) => p.role === 'whale')?.name };
+        whaleLabel: match?.view?.players?.find((p: any) => p.role === 'whale')?.name,
+        game: String(match?.gameId ?? '') };
       seatsCache.set(matchId, { at: Date.now(), seats });
     } catch { /* 读不到就当没名字，后面按旧名回落 */ }
     return seats;
@@ -1869,6 +1868,39 @@ export async function apply(ctx: any) {
     return { deleted, refused, bytes: deleted.length };
   });
 
+  // 试画不挂某一局：座位名从最近的跑团对局里找——这样传「小幽」「勘」这种中文名也认得。
+  async function trySeats() {
+    try {
+      const folder = new URL('../../data/matches/', dir);
+      const files = (await readdir(folder)).filter(n => n.endsWith('.json'));
+      const timed = await Promise.all(files.map(async n => {
+        const info = await stat(new URL(n, folder)).catch(() => null);
+        return { n, t: info?.mtimeMs ?? 0 };
+      }));
+      timed.sort((a, b) => b.t - a.t);
+      for (const item of timed.slice(0, 24)) {
+        const seats = await seatsFor(item.n.replace(/\.json$/, ''));
+        if (seats?.game === 'duo-rpg' && (seats?.human || seats?.whale)) return seats;
+      }
+    } catch { /* 没有存档就当没名字 */ }
+    return {};
+  }
+
+  // 试画的 who 常写角色键（human / whale），players 里也留一份，取出图种子和参考图用。
+  function tryPlayers(visuals: any, seats: any) {
+    const players: Record<string, any> = {};
+    for (const [name, card] of Object.entries(namedPlayers(visuals, seats))) {
+      players[name] = card;
+      // 平台名带括号注音（「勘（kan）」）时，传「勘」也能查同一张卡。
+      const bare = String(name).replace(/\s*[（(][^()（）]*[)）]\s*$/, '').trim();
+      if (bare && bare !== name) players[bare] = card;
+    }
+    for (const role of ['human', 'whale']) {
+      if (visuals?.players?.[role]) players[role] = visuals.players[role];
+    }
+    return players;
+  }
+
   // 生图调试页：不挂在任何一局上，拿当前设置直接试画一张，参数改完立刻能看。
   // 页面自己读 settings/art 与 settings/visuals，这里只管出图和取图。
   let tryJob: any = null;
@@ -1882,15 +1914,18 @@ export async function apply(ctx: any) {
   post('art/try', async (payload: any) => {
     const kind = String(payload.kind ?? 'portrait');
     if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头不对');
-    if (kind === 'portrait' && !isPortraitSubject(payload.who)) throw Error('人像得选一个人');
+    const trySeat = await trySeats();
+    if (kind === 'portrait' && !isPortraitSubject(payload.who, trySeat)) throw Error('人像得选一个人');
     // 试画也要跟着世界包走：别的世界的房间不在柳谷那八间里。
     const worldId = typeof payload.world === 'string' && payload.world.trim() ? payload.world.trim() : configuredWorldId();
     const worldArt = loadWorld(worldId).worldArt;
-    const room = String(payload.room ?? Object.keys(worldArt.rooms ?? {})[0] ?? 'tavern');
-    if (!worldArt.rooms?.[room] && !roomIds.includes(room)) throw Error('房间不对');
+    const worldRooms = worldArt.rooms ?? {};
+    const room = String(payload.room ?? '').trim() || Object.keys(worldRooms)[0] || 'tavern';
+    if (!Object.hasOwn(worldRooms, room)) throw Error('房间不对');
     const frame = Object.hasOwn(FRAMES, payload.frame) ? String(payload.frame) : 'upper';
     const party = Object.hasOwn(PARTIES, payload.party) ? String(payload.party) : 'two';
     const castTry: string[] = Array.isArray(payload.cast) ? payload.cast.map((n: any) => String(n ?? '').trim()).filter(Boolean) : [];
+    if (kind === 'group' && castTry.some((n: string) => !isPortraitSubject(n, trySeat))) throw Error('多人镜头里有不认识的人');
     const whoTry = kind === 'group' ? (castTry.length ? castTry.join('+') : String(payload.who ?? '').trim()) : payload.who;
     const mode = payload.mode === 'direct' ? 'direct' : 'build';
     const art = await readArtSettings();
@@ -1909,11 +1944,11 @@ export async function apply(ctx: any) {
           prompt = tablePrompt({
             visuals, kind, who: whoTry, cast: castTry, mood: payload.mood, custom, room,
             artPrompt: payload.artPrompt ?? '', noOutfit: payload.noOutfit === true, frame, party,
-            style: art.style, lighting: art.lighting, seats: namedPlayers(visuals, {}),
+            style: art.style, lighting: art.lighting, seats: trySeat,
           }, worldArt);
         }
         const bytes = await drawImage({
-          dir, art, signal, client: 'try', kind, who: whoTry, players: namedPlayers(visuals, {}),
+          dir, art, signal, client: 'try', kind, who: whoTry, players: tryPlayers(visuals, trySeat),
           width: SHOTS[kind as keyof typeof SHOTS].width,
           height: kind === 'portrait' ? FRAMES[frame as keyof typeof FRAMES].height : SHOTS[kind as keyof typeof SHOTS].height,
           prompt, negativeExtra: ART_STYLES[art.style]?.negative ?? '',
@@ -1961,7 +1996,8 @@ export async function apply(ctx: any) {
         style: art.style, lighting: art.lighting === 'auto' ? 'candle' : art.lighting,
       });
     } catch { /* 提示词拼不出来就给空串，不挡页面 */ }
-    return { settings: art, styles: ART_STYLES, lighting: ART_LIGHTING, stylePrompt, lightingPrompt };
+    return { settings: art, styles: ART_STYLES, lighting: ART_LIGHTING, stylePrompt, lightingPrompt,
+      seats: await trySeats(), worlds: listWorlds(), worldId: configuredWorldId() };
   });
   ctx.web.page(base + 'art/try.png', async (req: any, res: any) => {
     try {

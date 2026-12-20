@@ -326,6 +326,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     <section class="sec" data-tab="art">
       <h2>试画</h2>
       <div class="grid2">
+        <label class="row" id="tryWorldRow" style="grid-column:1/-1"><span>世界</span><select id="tryWorld"></select></label>
         <label class="row"><span>镜头</span>
           <select id="kind">
             <option value="portrait">人像</option>
@@ -384,7 +385,10 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
           <option value="direct">直接写英文提示词</option>
         </select>
       </label>
-      <textarea id="promptBox" placeholder="直接模式：在这里写英文提示词。拼提示词模式：这一栏填给场景/特写的画面描述（可留空）。"></textarea>
+      <div id="promptRow">
+        <div class="row"><span id="promptLabel">画面描述</span></div>
+        <textarea id="promptBox" placeholder="直接模式：在这里写英文提示词。拼提示词模式：这一栏填给场景/特写的画面描述（可留空）。"></textarea>
+      </div>
       <div class="actions">
         <button id="draw">画一张（约 30–70 秒）</button>
         <span id="drawState" class="hint"></span>
@@ -1571,12 +1575,23 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   };
 
   // ---------- 试画 ----------
-  var castPairs = PLAYERS.map(function (n) { return [n, PLAYER_LABEL[n] || n]; }).concat(
-    Object.keys(NPCS).map(function (k) { return [k, NPCS[k] + '（NPC）']; }));
-  fillSelect($('who'), castPairs, 'whale');
-  fillSelect($('cast1'), castPairs, 'human');
-  fillSelect($('cast2'), castPairs, 'whale');
-  fillSelect($('cast3'), castPairs, Object.keys(NPCS)[0]);
+  var TRY_KEY = 'duo-try-params';
+  var trySeats = {};
+  var ROLE_HINT = { human: '你', whale: '同伴' };
+  function castPairs() {
+    return PLAYERS.map(function (n) {
+      var seat = trySeats && trySeats[n] ? String(trySeats[n]).replace(/\s*[（(][^()（）]*[)）]\s*$/, '').trim() : '';
+      return [n, seat ? seat + '（' + ROLE_HINT[n] + '）' : (PLAYER_LABEL[n] || n)];
+    }).concat(Object.keys(NPCS).map(function (k) { return [k, NPCS[k] + '（NPC）']; }));
+  }
+  function fillCast(who, cast) {
+    var pairs = castPairs();
+    fillSelect($('who'), pairs, who || 'whale');
+    fillSelect($('cast1'), pairs, (cast && cast[0]) || 'human');
+    fillSelect($('cast2'), pairs, (cast && cast[1]) || 'whale');
+    fillSelect($('cast3'), pairs, (cast && cast[2]) || Object.keys(NPCS)[0]);
+  }
+  fillCast();
   var CAST_SIZE = { solo: 1, two: 2, three: 3, all: 0 };
   function castNow() {
     var party = $('party').value;
@@ -1601,14 +1616,67 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     var n = Object.prototype.hasOwnProperty.call(CAST_SIZE, party) ? CAST_SIZE[party] : 2;
     ['cast1', 'cast2', 'cast3'].forEach(function (id, i) { $(id).style.display = i < n ? '' : 'none'; });
     $('frameRow').classList.toggle('hidden', kind !== 'portrait');
+    // 提示词框只在直接模式、或者场景/特写时用得上；人像、多人拼提示词时它没有用。
+    var needsText = direct || kind === 'scene' || kind === 'closeup';
+    $('promptRow').classList.toggle('hidden', !needsText);
+    $('promptLabel').textContent = direct ? '英文提示词' : '画面描述（英文）';
     $('promptBox').placeholder = direct
       ? '直接模式：在这里写英文提示词，原样发出去。'
-      : (kind === 'scene' || kind === 'closeup')
-        ? '场景/特写：在这里写画面描述（英文），留空就用默认房间描述。'
-        : '拼提示词模式：这一栏一般留空。';
+      : '场景/特写：在这里写画面描述（英文），留空就用默认房间描述。';
     $('custom').disabled = direct;
+    // 构图切回「其它」时，另一块脚本的标签要跟着改——它只听 change 事件。
+    $('frame').dispatchEvent(new Event('change'));
   }
   syncKind();
+
+  function saveTryParams() {
+    try {
+      localStorage.setItem(TRY_KEY, JSON.stringify({
+        kind: $('kind').value, world: $('tryWorld').value, room: $('room').value,
+        who: $('who').value, party: $('party').value,
+        cast: [$('cast1').value, $('cast2').value, $('cast3').value],
+        frame: $('frame').value, mood: $('mood').value, custom: $('custom').value,
+        mode: $('mode').value, prompt: $('promptBox').value
+      }));
+    } catch (e) {}
+  }
+  function setIfHas(sel, value) {
+    if (value == null) return;
+    var el = $(sel);
+    for (var i = 0; i < el.options.length; i++) {
+      if (el.options[i].value === value) { el.value = value; return; }
+    }
+  }
+  function loadRooms(worldId, keepRoom) {
+    return api('lobby', { world: worldId }).then(function (data) {
+      var rooms = data.rooms || {};
+      var pairs = Object.keys(rooms).map(function (id) { return [id, rooms[id]]; });
+      fillSelect($('room'), pairs, keepRoom && rooms[keepRoom] ? keepRoom : (pairs[0] && pairs[0][0]));
+    }).catch(function (error) { note($('drawState'), '房间读不出来：' + error.message, 'bad'); });
+  }
+  $('tryWorld').onchange = function () { loadRooms($('tryWorld').value, ''); };
+  // 世界 → 房间 → 其余参数；上次用过的参数（算上一次）从 localStorage 还原。
+  api('art/try/info', {}).then(function (data) {
+    trySeats = data.seats || {};
+    fillCast();
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(TRY_KEY) || 'null'); } catch (e) {}
+    var worlds = data.worlds || [];
+    fillSelect($('tryWorld'), worlds.map(function (w) { return [w.id, w.title || w.id]; }),
+      saved && saved.world ? saved.world : (data.worldId || (worlds[0] && worlds[0].id)));
+    if (!$('tryWorld').value && worlds.length) $('tryWorld').value = worlds[0].id;   // 上次的世界被删了：落回第一个，别留空选项
+    if (saved) {
+      setIfHas('kind', saved.kind);
+      setIfHas('party', saved.party);
+      setIfHas('frame', saved.frame);
+      setIfHas('mood', saved.mood);
+      setIfHas('mode', saved.mode);
+      if (saved.custom != null) $('custom').value = saved.custom;
+      if (saved.prompt != null) $('promptBox').value = saved.prompt;
+      if (Array.isArray(saved.cast)) fillCast(saved.who, saved.cast);
+    }
+    return loadRooms($('tryWorld').value, saved && saved.room).then(function () { syncKind(); });
+  }).catch(function () { syncKind(); });
 
   function syncBackend() {
     var cloud = $('backend').value === 'cloud';
@@ -1643,8 +1711,10 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     btn.disabled = true;
     $('result').innerHTML = '';
     note($('drawState'), '提交中…');
+    saveTryParams();
     var payload = {
       kind: $('kind').value,
+      world: $('tryWorld').value,
       room: $('room').value,
       who: $('kind').value === 'scene' || $('kind').value === 'closeup' ? '' : $('who').value,
       frame: $('frame').value,
