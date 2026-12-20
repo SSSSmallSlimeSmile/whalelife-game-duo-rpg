@@ -593,7 +593,21 @@ export async function apply(ctx: any) {
       who, portrait: list[0] ?? '', portraits: list.slice(), images: portraitViews(who, list), ...extra,
     });
 
-    if (!Object.hasOwn(payload, 'image') && !Object.hasOwn(payload, 'remove')) return reply();
+    if (!Object.hasOwn(payload, 'image') && !Object.hasOwn(payload, 'remove') && !Object.hasOwn(payload, 'cover')) return reply();
+
+    // 设为封面：把第 n 张挪到第一位（portrait 恒等于第一张，出图参考拿的就是它）
+    if (Object.hasOwn(payload, 'cover')) {
+      const n = Number(payload.cover);
+      if (!Number.isInteger(n) || n < 0 || n >= list.length) throw Error('要当封面的形象图编号不对');
+      if (n > 0) {
+        const [pick] = list.splice(n, 1);
+        list.unshift(pick);
+        await apply();
+        const back = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
+        if (back.length !== list.length || back[0] !== list[0]) throw Error('封面没记上，去看看 visuals.json');
+      }
+      return reply();
+    }
 
     // 删掉第 n 张
     if (Object.hasOwn(payload, 'remove')) {
