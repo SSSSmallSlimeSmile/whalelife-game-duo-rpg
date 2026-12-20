@@ -61,7 +61,7 @@ function record(value, field) {
 
 export function loadWorld(id, dir = worldDirectory(id)) {
   const meta = manifest(id, dir);
-  const { startingRoom, attireEra, seeds } = meta;
+  const { startingRoom, attireEra, seeds, attire } = meta;
   const map = record(readJson(dir, 'map.json').rooms, 'rooms');
   const cast = record(readJson(dir, 'npcs.json'), 'npcs');
   const scripts = record(readJson(dir, 'scenarios.json'), 'scenarios');
@@ -75,6 +75,19 @@ export function loadWorld(id, dir = worldDirectory(id)) {
   if (typeof attireEra !== 'string' || !attireEra.trim()) throw Error('这个世界包不完整，缺 attireEra');
   if (!Object.keys(cast).length) throw Error('这个世界包不完整，缺 npcs');
   if (!seeds?.human || !seeds?.whale) throw Error('这个世界包不完整，缺 seeds');
+  // 世界的初始服装（可选，但给了就要两位都写）：每段 3–200 字符的英文短语。
+  let worldAttire = null;
+  if (attire !== undefined) {
+    const a = record(attire, 'attire');
+    worldAttire = {};
+    for (const role of ['human', 'whale']) {
+      const text = typeof a[role] === 'string' ? a[role].trim() : '';
+      if (text.length < 3 || text.length > 200 || !/[a-z]/i.test(text) || /[^\x20-\x7e\s]/.test(text)) {
+        throw Error('世界包的初始服装不完整：attire.' + role + '（要 3–200 个字符的英文短语）');
+      }
+      worldAttire[role] = text;
+    }
+  }
 
   const npcs = {}, looks = {};
   for (const [key, card] of Object.entries(cast)) {
@@ -132,7 +145,19 @@ export function loadWorld(id, dir = worldDirectory(id)) {
     roomArt[key] = { art, light };
     return [key, room];
   }));
-  const scenarios = Object.fromEntries(Object.entries(scripts).map(([key, data]) => [key, { ...data, id: key }]));
+  // 剧本可以自带衣着覆盖（可选）：这一场戏里两人穿什么，比如应急服。
+  const scenarios = Object.fromEntries(Object.entries(scripts).map(([key, data]) => {
+    const sc = { ...data, id: key };
+    if (data?.attire !== undefined) {
+      const a = record(data.attire, key + '.attire');
+      const out = {};
+      for (const role of ['human', 'whale']) {
+        if (typeof a[role] === 'string' && a[role].trim()) out[role] = a[role].trim().slice(0, 200);
+      }
+      sc.attire = out;
+    }
+    return [key, sc];
+  }));
   // 世界包不必为漫游档多写一份：没有就按这个包自己的摘要和起点补一份。
   if (!Object.hasOwn(scenarios, 'unlimited')) {
     const summary = typeof meta.summary === 'string' ? meta.summary.trim() : '';
@@ -150,7 +175,7 @@ export function loadWorld(id, dir = worldDirectory(id)) {
       synthesized: true,
     };
   }
-  return { ...meta, rooms, npcs, scenarios, creatures, items, worldArt: { attireEra, npcs: looks, rooms: roomArt } };
+  return { ...meta, rooms, npcs, scenarios, creatures, items, worldArt: { attireEra, attire: worldAttire, npcs: looks, rooms: roomArt } };
 }
 
 // 兼容层和缺字段的历史存档共用这一份模板；每张桌各自持有副本。

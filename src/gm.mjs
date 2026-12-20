@@ -324,7 +324,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 `;
 
 // 页面上改过的人格如果还是旧契约（只有 narrative），补一句契约提醒，别让裁判写回去。
-const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status（[{actor,add:{name,kind,note,rounds}}] 挂 buff/debuff，或 {actor,remove}）、npcs（[{name,desc,room}] 新角色上场，每轮最多 2 位）、event（{title,text} 突发事件卡）、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
+const CONTRACT_GUARD = '【输出契约】只输出 JSON 对象，字段是 scene（场面）、npcLines（NPC 台词，[{who,line}]）、recap、rolls（[{actor,stat,dc,why}]，stat 取力、敏、智、感、魅，dc 为可选数字难度，不写加值，点数和成败由引擎算）、可选 growth（[{who,stat,delta,why}]，每人每项每局最多 +1，封顶 18）、hp、items（add 为物品名，另给 category、desc，仅纪念物可标 key=true）、titles（[{who,add}]，只增不减）、status（[{actor,add:{name,kind,note,rounds}}] 挂 buff/debuff，或 {actor,remove}）、npcs（[{name,desc,room}] 新角色上场，每轮最多 2 位）、outfits（[{actor,text}] 换装，text 是英文短语，空串表示换回世界包给的那身）、event（{title,text} 突发事件卡）、flags、newRooms（只在真开了新地方时给，[{id,name,description,exits,from,spots}]）、links（把两间已有屋子打通，[{from,dir,to}]，每轮最多一条，至少一头是玩家此刻所在的屋）、layout（给已有的屋子加/删一块，[{room,add,dir,zone,note}] 或 [{room,remove}]）、quests（任务进度，[{id,state,note}]，state 取 done/failed/overturned，推翻要写原因）、可选 memory（每轮 0–2 条，[{kind,text}]，kind 只用人事、物品、承诺、伏笔）、readyToEnd、readyReason、end、endTone、ending、highlight。平时只建议收尾，收到【收尾】才结局。不要用 narrative 字段。';
 
 const directions = { north: '往北', south: '往南', east: '往东', west: '往西', up: '往上', down: '往下' };
 
@@ -459,7 +459,7 @@ function questTail(quests) {
 
 export function buildTail({
   worldBlock, rooms = {}, npcs = {}, players = [], acts = [], flags = {}, assist, clock = {}, gmChanges = [], round,
-  memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [],
+  memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [], outfits = null,
   askRules = '', sideRules: ruleKeys = [], combat = null, creatures = {},
   doorHint = false, doorRoom = '',
 }) {
@@ -468,7 +468,8 @@ export function buildTail({
     const stats = Object.entries(p.stats).map(([key, score]) => key + score).join('/');
     return [p.name + ' HP ' + p.hp + '/' + p.maxHp, rooms[p.room]?.name ?? p.room, stats,
       '物品 ' + (p.inventory.join('、') || '无'), '金 ' + p.gold, '状态 ' + (status.join('、') || '无'),
-      p.titles?.length && '称谓 ' + p.titles.join('、'), p.combatFlags?.downed ? '倒地' : ''].filter(Boolean).join('，');
+      p.titles?.length && '称谓 ' + p.titles.join('、'), p.combatFlags?.downed ? '倒地' : '',
+      outfits?.[p.role] && '衣着 ' + outfits[p.role]].filter(Boolean).join('，');
   });
   return [
     worldBlock,
@@ -656,7 +657,7 @@ function balancedJsonSlice(src) {
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
 // 模型有时忘了开头的 {"scene":"，直接写场面，后面接着 ","npcLines":[...] ...}
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
-const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'draw', 'memory', 'ending', 'end'];
+const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'outfits', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'draw', 'memory', 'ending', 'end'];
 function repairHeadlessJson(src) {
   const raw = String(src ?? '').trim();
   if (!raw || raw.startsWith('{')) return null;
@@ -719,6 +720,7 @@ export function parseGm(text) {
     status: Array.isArray(obj.status) ? obj.status : [],
       event: cleanEvent(obj.event),
       npcs: Array.isArray(obj.npcs) ? obj.npcs.slice(0, 2) : [],
+      outfits: Array.isArray(obj.outfits) ? obj.outfits.slice(0, 4) : [],
       flags: obj.flags && typeof obj.flags === 'object' ? obj.flags : {},
       newRooms: Array.isArray(obj.newRooms) ? obj.newRooms.slice(0, 6) : [],
       links: Array.isArray(obj.links) ? obj.links.slice(0, 2) : [],
@@ -744,7 +746,7 @@ export function parseGm(text) {
       memory: [],
       recap: '',
       rolls: [], growth: [], hp: [], items: [], titles: [], status: [], flags: {},
-      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, npcs: [],
+      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, npcs: [], outfits: [],
       parsed: false,
       parseError: error.message,
     };

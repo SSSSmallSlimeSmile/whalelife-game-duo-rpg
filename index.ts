@@ -11,6 +11,7 @@ import { stage, cancelStage } from './src/stage.mjs';
 import { lobbyCards, lobbyCatalog } from './src/lobby.mjs';
 import { scenarioOf } from './src/world.mjs';
 import { toEnglishPhrase } from './src/translate.mjs';
+import { resolveModel as resolveHostModel } from './src/host-models.mjs';
 import { voiceProviders, voiceSay } from './src/voice.mjs';
 import {
   ART_LIGHTING, ART_STYLES, DEFAULT_LIGHTING, DEFAULT_STYLE, DEFAULT_VISUALS,
@@ -70,7 +71,7 @@ function tableBackground(room: string, worldArt: WorldArt, style = DEFAULT_STYLE
     'empty setting, no people, no lettering', selected || light].join(', ');
 }
 
-function tablePrompt(params: Parameters<typeof buildVisualPrompt>[0], worldArt: WorldArt) {
+function tablePrompt(params: Parameters<typeof buildVisualPrompt>[0], worldArt: WorldArt, wear: any = null) {
   const visuals = { ...params.visuals, npcs: worldArt.npcs };
   // 所有镜头的光影都在末尾。手选光影照旧；自动档先读这间房自带的光（世界包 map.json 的 light），
   // 读不到再回落 visuals 里那张旧表——别的世界的房间在旧表里查不到。
@@ -78,14 +79,20 @@ function tablePrompt(params: Parameters<typeof buildVisualPrompt>[0], worldArt: 
   // 出图跟着世界包走：别的世界的房间不在柳谷那八间表里，不能回落成酒馆。
   const roomArt = worldArt.rooms?.[params.room ?? '']?.art;
   const place = Array.isArray(roomArt) && roomArt.length ? roomArt.filter(Boolean).join('. ') : '';
-  // 时代装以世界包为准：卡上写的是柳谷那身，换个世界就不合身了。
-  let eraAware: any = visuals;
-  if (worldArt.attireEra && worldArt.attireEra !== DEFAULT_VISUALS.attireEra) {
-    // 时代整包换掉：卡上的时代装也跟着这个世界，不然宇航员还系着围裙。
-    const players: Record<string, any> = {};
-    for (const [key, card] of Object.entries(visuals.players ?? {})) players[key] = { ...(card as any), attirePeriod: worldArt.attireEra };
-    eraAware = { ...visuals, attireEra: worldArt.attireEra, players };
+  // 这一局穿什么：本局换的（outfits）> 剧本自带 > 世界包的初始服装 > 卡上写的那身。
+  // 卡上那身是柳谷的，换个世界就不合身了，所以世界包优先；没写 attire 的老包才回落 attireEra。
+  const coatOf = (key: string) => wear?.outfits?.[key] || wear?.scenario?.[key] || (worldArt as any).attire?.[key] || '';
+  const eraChanged = !!(worldArt.attireEra && worldArt.attireEra !== DEFAULT_VISUALS.attireEra);
+  const players: Record<string, any> = {};
+  let anyCoat = false;
+  for (const [key, card] of Object.entries(visuals.players ?? {})) {
+    const coat = coatOf(key) || (eraChanged ? worldArt.attireEra : '');
+    if (coat) { players[key] = { ...(card as any), attirePeriod: coat }; anyCoat = true; }
+    else players[key] = card;
   }
+  const eraAware: any = eraChanged || anyCoat
+    ? { ...visuals, ...(eraChanged ? { attireEra: worldArt.attireEra } : {}), players }
+    : visuals;
   let prompt = buildVisualPrompt({ ...params, visuals: eraAware, place, roomLight });
   // normalizeVisuals 会重置 era。只替换人像里由模板填入的时代，保留自定义短语。
   if (params.kind !== 'portrait' || params.noOutfit || worldArt.attireEra === DEFAULT_VISUALS.attireEra) return prompt;
@@ -711,6 +718,348 @@ export async function apply(ctx: any) {
     return reply({ bytes: buf.length });
   }, 12 * 1024 * 1024);
 
+  // 形象识别：让宿主的视觉模型读形象图，写成英文外貌短语 + 每张图的备注。
+  // 分两步：look-vision 只回预览（不落盘），look-apply 才写进去（写前先让你看）。
+  const LOOK_SYSTEM = [
+    '你读图写人物外貌，给 AI 绘图提示词用。',
+    '只看图里固定不变的外表：性别与年龄感、发型发长发色、刘海与挑染、瞳色、脸型五官、肤色、体型、胡须/痣/疤等显著特征、常驻神情。',
+    '以第一张（封面）为准判断性别、年龄感和体型；Q 版或三视图只参考发型、发色、挑染、瞳色这类固定特征，不要把 Q 版的幼态比例照搬过来。',
+    'look 不写衣服、配饰、姿势、背景、画风、画质、人名。',
+    '如果用户另外给了「形象预设」文字，就以预设为准：预设里写到的每一处（挑染位置、瞳色、发型、体型等）原样保留，不许改写成别的说法；图只用来补齐预设没写到的特征。',
+    '只输出一个 JSON 对象，不要代码块、不要解释、不要多余的字，格式：',
+    '{"look":"英文逗号分隔的外貌短语，30–55 个词，开头像 woman in her late twenties, ...","notes":["第一张图的备注","第二张图的备注"]}',
+    'notes 与送来的图一一对应（送几张就几条），每条 2–12 个字，写这张图是什么角度 / 构图 / 形态，如「正面半身」「左侧脸」「背面全身」「三视图」「Q 版」；看不出来就写空串。',
+  ].join('\n');
+  const cleanLook = (text: string) => String(text ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[\u201c\u201d\u2018\u2019"'`]/g, ' ')
+    .replace(/[^\x20-\x7e]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/^[, ]+|[, ]+$/g, '')
+    .trim();
+  // 从一段话里切出第一个可解析的 JSON 对象（模型爱在前后加解释 / 代码块）。
+  const jsonObjectIn = (text: string): any => {
+    const s = String(text ?? '');
+    for (let start = s.indexOf('{'); start >= 0; start = s.indexOf('{', start + 1)) {
+      let depth = 0, inStr = false, esc = false;
+      for (let i = start; i < s.length; i++) {
+        const ch = s[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (ch === '\\') esc = true;
+          else if (ch === '"') inStr = false;
+          continue;
+        }
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            try { return JSON.parse(s.slice(start, i + 1)); } catch { break; }
+          }
+        }
+      }
+    }
+    return null;
+  };
+  post('settings/look-vision', async (payload: any) => {
+    const who = String(payload?.who ?? '').trim();
+    const role = roleOf(who);
+    const slug = role ? PORTRAIT_SLUG[role] : '';
+    if (!slug) throw Error('形象图只给桌上那两位');
+    const current = await readVisuals(dir);
+    const card: any = current.players?.[role] ?? {};
+    const files: string[] = Array.isArray(card.portraits) && card.portraits.length
+      ? card.portraits.slice()
+      : (card.portrait ? [card.portrait] : []);
+    if (!files.length) throw Error('先传一张形象图，再让模型识别');
+    // 送哪几张：前端传 indexes（0 起）就照它挑；不传就前 4 张。最多 6 张。
+    let picked: number[];
+    if (Array.isArray(payload?.indexes)) {
+      const rawIdx: number[] = (payload.indexes as any[]).map((x: any) => Number(x));
+      picked = [...new Set(rawIdx)]
+        .filter((n: number) => Number.isInteger(n) && n >= 0 && n < files.length)
+        .sort((a: number, b: number) => a - b);
+      if (!picked.length) throw Error('至少勾选一张形象图再识别');
+    } else {
+      picked = files.slice(0, 4).map((_, i) => i);
+    }
+    picked = picked.slice(0, 6);
+    const send = picked.map(i => files[i]);
+    const parts: any[] = [];
+    for (const file of send) {
+      const buf = await readFile(new URL('./' + file, portraitsDir), { signal });
+      const ext = /\.jpe?g$/i.test(file) ? 'jpeg' : (/\.webp$/i.test(file) ? 'webp' : 'png');
+      parts.push({ type: 'image_url', image_url: { url: 'data:image/' + ext + ';base64,' + buf.toString('base64') } });
+    }
+    const list = listModels() as any[];
+    const wanted = String(payload?.model ?? '').trim();
+    let candidates: string[];
+    if (wanted) candidates = [wanted];
+    else {
+      const score = (m: any) => {
+        const t = [m.id, m.model, m.name].join(' ').toLowerCase();
+        if (t.includes('gemini')) return 4;
+        if (t.includes('vision') || /\bvl\b/.test(t)) return 3;
+        return 1;
+      };
+      const ordered = list.slice().sort((a: any, b: any) => score(b) - score(a)).map((m: any) => m.id);
+      const s0 = gmSettings();
+      const fallback = s0.artModel || s0.model;
+      candidates = ordered.slice(0, 4);
+      if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
+    }
+    if (!candidates.length) throw Error('宿主的模型服务里没有可用的聊天模型');
+    const preset = typeof card.lookPreset === 'string' ? card.lookPreset.trim() : '';
+    const askText = '看这几张图，写这个人的外貌短语和每张图的备注（' + send.length + ' 张，同一个人）。'
+      + (preset ? '\n\n这个人的形象预设（以此为准，逐字保留其中的细节，先用它，图只补它没提到的）：\n' + preset.slice(0, 1200) : '');
+    const messages = [
+      { role: 'system', content: LOOK_SYSTEM },
+      { role: 'user', content: [{ type: 'text', text: askText }, ...parts] },
+    ];
+    let look = '';
+    let used = '';
+    let notes: string[] = [];
+    const errors: string[] = [];
+    for (const mid of candidates) {
+      let p;
+      try { p = resolveHostModel(mid); } catch (e: any) { errors.push(String(e?.message || e)); continue; }
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 60000);
+      try {
+        const response = await fetch(p.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + p.key, 'User-Agent': 'duo-rpg/0.2' },
+          body: JSON.stringify({ model: p.model, messages, max_tokens: 600, temperature: 0.3 }),
+          signal: ctl.signal,
+        });
+        if (!response.ok) throw Error('HTTP ' + response.status);
+        const data: any = await response.json();
+        const raw = String(data?.choices?.[0]?.message?.content ?? '');
+        const parsed = jsonObjectIn(raw);
+        let text: string;
+        if (parsed && typeof parsed.look === 'string') {
+          text = cleanLook(parsed.look);
+          notes = (Array.isArray(parsed.notes) ? parsed.notes : [])
+            .map((x: any) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 120));
+        } else {
+          text = cleanLook(raw);
+          notes = [];
+        }
+        if (text.length > 395) {
+          const cut = text.lastIndexOf(',', 395);
+          text = text.slice(0, cut > 120 ? cut : 395).trim();
+        }
+        if (text.length < 10 || text.length > 400 || !/[a-z]/i.test(text)) throw Error('回的这段不像英文外貌短语');
+        look = text;
+        used = p.label || p.model;
+        break;
+      } catch (e: any) {
+        errors.push((p.label || p.model) + '：' + String(e?.message || e));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!look) throw Error('模型识别没成：' + (errors.slice(0, 2).join('；') || '没有可用的模型'));
+    // 只回预览，不落盘；等用户看过点「写入」才走 settings/look-apply。
+    const oldNotes: Record<string, string> = card.portraitNotes ?? {};
+    return {
+      who, look, usedModel: used, images: picked, usedPreset: !!preset,
+      prev: card.look ?? '',
+      notes: picked.map((n, i) => {
+        const file = files[n];
+        return { n, file, text: notes[i] ?? '', has: !!(oldNotes[file] && oldNotes[file].trim()) };
+      }),
+    };
+  });
+
+  // 把识别结果写进去：外貌 + 每张图的备注。已有的备注不覆盖（手写的保留）。
+  post('settings/look-apply', async (payload: any) => {
+    const who = String(payload?.who ?? '').trim();
+    const role = roleOf(who);
+    if (!role) throw Error('形象卡只给桌上那两位');
+    const look = String(payload?.look ?? '').trim();
+    if (!(look.length >= 10 && look.length <= 400 && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look))) {
+      throw Error('外貌（look）须为 10–400 个字符的英文短语');
+    }
+    const current = await readVisuals(dir);
+    const players = structuredClone(current.players);
+    if (!players[role]) throw Error('形象卡里没有这个人');
+    const files: string[] = Array.isArray(players[role].portraits) && players[role].portraits.length
+      ? players[role].portraits.slice()
+      : (players[role].portrait ? [players[role].portrait] : []);
+    const notes: Record<string, string> = structuredClone(players[role].portraitNotes ?? {});
+    const applied: Array<{ n: number; text: string; kept?: boolean }> = [];
+    if (Array.isArray(payload?.notes)) {
+      for (const item of payload.notes) {
+        const n = Number(item?.n);
+        const text = String(item?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!Number.isInteger(n) || n < 0 || n >= files.length || !text) continue;
+        const file = files[n];
+        if (notes[file]) { applied.push({ n, text: notes[file], kept: true }); continue; }
+        notes[file] = text;
+        applied.push({ n, text });
+      }
+    }
+    const kept: Record<string, string> = {};
+    for (const file of files) if (notes[file]) kept[file] = notes[file];
+    if (Object.keys(kept).length) players[role].portraitNotes = kept; else delete players[role].portraitNotes;
+    players[role].look = look;
+    await writeVisuals(dir, { players }, signal);
+    const back = await readVisuals(dir);
+    if ((back.players?.[role]?.look ?? '') !== look) throw Error('外貌没写进 visuals.json');
+    return {
+      ok: true, who, role, look,
+      usedModel: String(payload?.usedModel ?? ''),
+      notes: files.map(f => kept[f] ?? ''),
+      applied,
+    };
+  });
+
+  // 形象预设（txt / md）：玩家自己写的人物设定原文。先整理成英文短语给你看，点「写入」才落盘。
+  // 预设里可以带一行「现代装：…」，那一行归 attireModern；其余都算外貌。
+  const splitPreset = (text: string) => {
+    const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const lookLines: string[] = [];
+    const modernLines: string[] = [];
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t) continue;
+      const m = t.match(/^(现代装|现代服装|日常装|modern(?:\s*outfit)?)\s*[:：]\s*(.*)$/i);
+      if (m) { if (m[2].trim()) modernLines.push(m[2].trim()); continue; }
+      const l = t.match(/^(外貌|形象|外观|look|appearance)\s*[:：]\s*(.*)$/i);
+      if (l) { if (l[2].trim()) lookLines.push(l[2].trim()); continue; }
+      lookLines.push(t);
+    }
+    return { lookText: lookLines.join('，'), modernText: modernLines.join('，') };
+  };
+  const PRESET_SYSTEM = [
+    '你整理人物外貌设定，写成 AI 绘图提示词用的英文短语。',
+    '保留原文里的每一处细节，不许添加、不许删改：性别与年龄感、发型发长与挑染、瞳色、脸型五官、肤色、体型、胡须、痣疤、常驻神情。',
+    '按这个顺序排：性别与年龄感、发型与挑染、瞳色、脸型五官、肤色、体型、显著特征。',
+    '不写衣服、姿势、背景、画风、人名。',
+    '只输出一个 JSON 对象，不要代码块、不要解释：{"look":"英文逗号分隔的外貌短语，最多 55 个词","modern":"现代装英文短语或空串"}',
+  ].join('\n');
+  const PRESET_DIRECT_SYSTEM = [
+    '把下面的人物外貌描述逐条翻成英文短语（AI 绘图提示词用）。',
+    '不改措辞、不重排、不增不减：发型、挑染位置、瞳色、脸型、体型、年龄感、胡须、痣疤都要翻出来。',
+    '不写姿势、背景、画风、人名。',
+    '只输出一个 JSON 对象，不要代码块、不要解释：{"look":"英文逗号分隔的外貌短语","modern":"现代装英文短语或空串"}',
+  ].join('\n');
+  post('settings/look-preset', async (payload: any) => {
+    const who = String(payload?.who ?? '').trim();
+    const role = roleOf(who);
+    if (!role) throw Error('形象卡只给桌上那两位');
+    const rawText = String(payload?.text ?? '').replace(/\r\n?/g, '\n').trim();
+    if (!rawText) throw Error('形象预设是空的');
+    if (rawText.length > 2000) throw Error('形象预设太长了（最多 2000 字）');
+    const { lookText, modernText } = splitPreset(rawText);
+    if (!lookText) throw Error('预设里没读到外貌（只有现代装那一行不够）');
+    if (payload?.apply === true) {
+      const look = String(payload?.look ?? '').trim();
+      if (!(look.length >= 10 && look.length <= 400 && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look))) {
+        throw Error('外貌（look）须为 10–400 个字符的英文短语');
+      }
+      const modern = String(payload?.modern ?? '').trim();
+      if (modern && !(modern.length >= 3 && modern.length <= 200 && /[a-z]/i.test(modern) && !/[^\x20-\x7e\s]/.test(modern))) {
+        throw Error('现代装须为 3–200 个字符的英文短语，或留空');
+      }
+      const current = await readVisuals(dir);
+      const players = structuredClone(current.players);
+      if (!players[role]) throw Error('形象卡里没有这个人');
+      players[role].look = look;
+      players[role].lookPreset = rawText;
+      if (modern) players[role].attireModern = modern; else delete players[role].attireModern;
+      await writeVisuals(dir, { players }, signal);
+      const back = await readVisuals(dir);
+      if ((back.players?.[role]?.look ?? '') !== look) throw Error('外貌没写进 visuals.json');
+      if (back.players?.[role]?.lookPreset !== rawText) throw Error('形象预设没写进 visuals.json');
+      return { ok: true, who, role, look, modern, lookPreset: rawText };
+    }
+    const via = payload?.via === 'model' ? 'model' : 'direct';
+    const asciiOnly = (t: string) => !/[^\x20-\x7e]/.test(t);
+    // 纯英文且给了原文：不劳模型，直接清洗后当预览。
+    if (via === 'direct' && asciiOnly(lookText) && (!modernText || asciiOnly(modernText))) {
+      let look = cleanLook(lookText);
+      if (look.length > 395) {
+        const cut = look.lastIndexOf(',', 395);
+        look = look.slice(0, cut > 120 ? cut : 395).trim();
+      }
+      if (look.length < 10 || look.length > 400 || !/[a-z]/i.test(look)) throw Error('预设里那段外貌不像英文短语（10–400 字符）');
+      const modern = modernText ? cleanLook(modernText).slice(0, 200) : '';
+      return { who, via, look, modern, usedModel: '原文', parsed: { lookText, modernText } };
+    }
+    const list = listModels() as any[];
+    const wanted = String(payload?.model ?? '').trim();
+    let candidates: string[];
+    if (wanted) candidates = [wanted];
+    else {
+      const s0 = gmSettings();
+      const fallback = s0.artModel || s0.model;
+      candidates = fallback ? [fallback] : [];
+      for (const m of list) {
+        const mid = String(m?.id ?? '');
+        if (mid && !candidates.includes(mid)) candidates.push(mid);
+      }
+      candidates = candidates.slice(0, 4);
+    }
+    if (!candidates.length) throw Error('宿主的模型服务里没有可用的聊天模型');
+    const userText = '外貌：' + lookText + (modernText ? '\n现代装：' + modernText : '');
+    const messages = [
+      { role: 'system', content: via === 'model' ? PRESET_SYSTEM : PRESET_DIRECT_SYSTEM },
+      { role: 'user', content: userText },
+    ];
+    let look = '';
+    let modern = '';
+    let used = '';
+    const errors: string[] = [];
+    for (const mid of candidates) {
+      let m;
+      try { m = resolveHostModel(mid); } catch (e: any) { errors.push(String(e?.message || e)); continue; }
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 45000);
+      try {
+        const response = await fetch(m.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + m.key, 'User-Agent': 'duo-rpg/0.2' },
+          body: JSON.stringify({ model: m.model, messages, max_tokens: 1200, temperature: 0.2 }),
+          signal: ctl.signal,
+        });
+        if (!response.ok) throw Error('HTTP ' + response.status);
+        const data: any = await response.json();
+        const raw = String(data?.choices?.[0]?.message?.content ?? '');
+        const parsed = jsonObjectIn(raw);
+        let text: string;
+        let mod: string;
+        if (parsed && typeof parsed.look === 'string') {
+          text = cleanLook(parsed.look);
+          mod = typeof parsed.modern === 'string' ? cleanLook(parsed.modern) : '';
+        } else {
+          text = cleanLook(raw);
+          mod = '';
+        }
+        if (text.length > 395) {
+          const cut = text.lastIndexOf(',', 395);
+          text = text.slice(0, cut > 120 ? cut : 395).trim();
+        }
+        if (mod.length > 200) mod = mod.slice(0, 200).trim();
+        if (mod && (mod.length < 3 || !/[a-z]/i.test(mod))) mod = '';
+        if (text.length < 10 || text.length > 400 || !/[a-z]/i.test(text)) throw Error('回的这段不像英文外貌短语');
+        look = text;
+        modern = mod;
+        used = m.label || m.model;
+        break;
+      } catch (e: any) {
+        errors.push((m.label || m.model) + '：' + String(e?.message || e));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!look) throw Error('预设整理没成：' + (errors.slice(0, 2).join('；') || '没有可用的模型'));
+    return { who, via, look, modern, usedModel: used, parsed: { lookText, modernText } };
+  });
+
   // —— 嗓子：谁来念。voice.json 里列后端：本机插件 / 浏览器自带 / 云端 TTS。
   // 三种都归到同一个出口；本机插件这条路自动扫 /plugins/<id>/say，新装一个插件就自动出现在列表里。
   const voiceFile = new URL('./voice.json', dir);
@@ -1262,7 +1611,7 @@ export async function apply(ctx: any) {
     return true;
   }
 
-  async function runArt(shot: Shot, payload: any, cache: URL | undefined, job: Job, artIn: ArtSettings, worldArt: WorldArt, roomFile?: URL) {
+  async function runArt(shot: Shot, payload: any, cache: URL | undefined, job: Job, artIn: ArtSettings, worldArt: WorldArt, roomFile?: URL, wear: any = null) {
     if (await reuse(shot, payload.artKey, cache, job)) return;
     const { m, kind, who } = shot;
     // 人像可以单走一条工作流（换模型/换后端），场景与多人仍用主工作流。
@@ -1286,8 +1635,8 @@ export async function apply(ctx: any) {
       negativeExtra: ART_STYLES[art.style]?.negative ?? '',
       ...SHOTS[kind as keyof typeof SHOTS],
     ...(kind === 'portrait' ? { height: FRAMES[frame as keyof typeof FRAMES].height } : {}),
-      prompt: tablePrompt(params, worldArt),
-      referencePrompt: kind === 'portrait' ? tablePrompt({ ...params, reference: true }, worldArt) : undefined,
+      prompt: tablePrompt(params, worldArt, wear),
+      referencePrompt: kind === 'portrait' ? tablePrompt({ ...params, reference: true }, worldArt, wear) : undefined,
     });
     if (background && roomFile) await saveImage(roomFile, bytes);
     else if (kind === 'portrait' && cache) await saveImage(cache, bytes);
@@ -1341,6 +1690,7 @@ export async function apply(ctx: any) {
         visuals: await readVisuals(dir), who, custom: String(payload.custom ?? ''),
         frame: shot.frame, style: artNow.style, lighting: artNow.lighting, light: lightNow,
         room: roomNow, noOutfit: payload.noOutfit === true, world: world.worldId ?? '',
+        outfits: (world as any).outfits ?? null, scenarioAttire: (world as any).scenarioAttire ?? null,
       }));
     }
     // 重画：前端带一个 seedShift，给固定种子挪一格，绕开 ComfyUI 的「同 prompt 同种子直接返回旧图」；
@@ -1360,7 +1710,7 @@ export async function apply(ctx: any) {
         // 单次覆盖：本地这张失败了，玩家点「改用云端画这张」时这一单走云端，不改全局设置。
         const artNow = await readArtSettings();
         const art = payload.backend === 'cloud' ? { ...artNow, backend: 'cloud' } : artNow;
-        enqueue(() => runArt(shot, { ...payload, seedShift }, cache, job, art, world.worldArt, room)).then(() => finish(job), error => finish(job, error));
+        enqueue(() => runArt(shot, { ...payload, seedShift }, cache, job, art, world.worldArt, room, { outfits: (world as any).outfits ?? null, scenario: (world as any).scenarioAttire ?? null })).then(() => finish(job), error => finish(job, error));
       }
     } catch (error) {
       finish(job, error);

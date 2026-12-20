@@ -94,12 +94,14 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     width: 56px; height: 78px; flex: 0 0 auto; border-radius: 5px;
     background: #efe9da; border: 1px solid var(--line); object-fit: contain;
   }
-  .thumbWrap { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
-  .thumbWrap .col { flex: 1; min-width: 0; }
+  .thumbWrap { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+  .thumbWrap .col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* 外貌框跟着左边的封面预览等高拉伸，不单独留一块矮框 */
+  .thumbWrap .col textarea { flex: 1 1 auto; height: auto; min-height: 62px; resize: none; }
   .thumbWrap .col input { width: 100%; margin-bottom: 6px; }
   /* 人物形象：封面占满这块框；点「展开」开浮窗挑封面 / 删图 */
   .portraitBox { flex: 0 0 92px; width: 92px; min-height: 78px; border: 1px dashed var(--line); border-radius: 7px; padding: 5px; background: #faf7ef; display: flex; flex-direction: column; gap: 4px; }
-  .portraitCap { font-size: 11px; color: var(--dim); letter-spacing: .04em; line-height: 1.3; }
+  .portraitCap { font-size: 11px; color: var(--dim); letter-spacing: .04em; line-height: 1.3; white-space: nowrap; }
   .portraitAdd { flex: 1; width: 100%; min-height: 54px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1; font-weight: 300; color: var(--gold); background: transparent; border: 1px dashed var(--line); border-radius: 6px; }
   .portraitAdd:hover { border-color: var(--gold); background: rgba(168,134,63,.06); filter: none; }
   .portraitCoverWrap { position: relative; }
@@ -121,8 +123,9 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .pCell[draggable="true"] { cursor: grab; }
   .pCell.dragging { opacity: .4; }
   .pCell.dropOver img { border-color: var(--gold); border-style: dashed; }
-  .pCellNote { width: 100%; font-size: 11px; line-height: 1.4; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--dim); font-family: inherit; }
-  .pCellNote:focus { border-color: var(--gold); }
+  .pCell input.pCellNote[type="text"] { width: 100%; box-sizing: border-box; font-size: 11px; line-height: 1.5; letter-spacing: .04em; padding: 3px 6px; border: 1px dashed var(--line); border-radius: 6px; background: transparent; color: var(--dim); font-family: inherit; text-align: center; }
+  .pCell input.pCellNote[type="text"]::placeholder { color: #bdb6a6; letter-spacing: 0; }
+  .pCell input.pCellNote[type="text"]:focus { border-color: var(--gold); color: #4a463c; background: #fff; outline: none; }
   .pSheetToggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); white-space: nowrap; cursor: pointer; user-select: none; }
   .pSheetToggle input { margin: 0; }
   .pCellTag { position: absolute; left: 4px; top: 4px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--gold); color: #fff; letter-spacing: .04em; }
@@ -130,7 +133,9 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   .pCellBtn { padding: 2px 4px; font-size: 11px; line-height: 1.4; border-radius: 5px; border: 1px solid var(--line); background: #fff; color: var(--dim); }
   .pCellBtn:hover { color: var(--gold); border-color: var(--gold); filter: none; }
   .pSheetFoot { padding: 6px 12px 10px; font-size: 11px; color: var(--dim); }
-  .uploadRow { display: flex; align-items: center; gap: 8px; }
+  .uploadRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .uploadRow button { white-space: nowrap; flex: 0 0 auto; }
+  .uploadRow .hint { flex: 1 1 12em; min-width: 0; }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   #result { margin-top: 16px; }
@@ -156,6 +161,33 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   main.single { grid-template-columns: 1fr; }
   main.single > .pane-right { display: none; }
   body.only-try .tabs { display: none; }
+  /* 形象识别浮窗：选图（勾选 / 全选）→ 预览（可改）→ 写入 */
+  .lkSheet { position: fixed; z-index: 85; width: 384px; max-width: calc(100vw - 24px); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 38px rgba(43,39,35,.22); }
+ .lkSheet { animation: lkIn .16s ease-out; }
+ @keyframes lkIn { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+  .lkHead { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
+  .lkHead b { font-size: 13px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+  .lkHead .lkTip { font-size: 11px; color: var(--dim); flex: 1; min-width: 0; }
+  .lkHead button { padding: 3px 10px; font-size: 12px; }
+  .lkBody { padding: 10px 12px 4px; }
+  .lkAllRow { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+  .lkAllRow label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+  .lkAllRow input { margin: 0; }
+  .lkPickGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 46vh; overflow: auto; align-items: start; }
+  .lkPickCell { position: relative; cursor: pointer; border-radius: 7px; border: 2px solid transparent; padding: 2px; }
+  .lkPickCell img { display: block; width: 100%; height: auto; max-height: 180px; object-fit: contain; border-radius: 5px; border: 1px solid var(--line); background: #efe9da; }
+  .lkPickCell.on { border-color: var(--gold); background: rgba(168,134,63,.08); }
+  .lkPickCell .lkTick { position: absolute; right: 6px; top: 6px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(255,255,255,.92); border: 1px solid var(--line); font-size: 12px; line-height: 1; color: var(--gold); }
+  .lkPickCell.on .lkTick { background: var(--gold); color: #fff; border-color: var(--gold); }
+  .lkLabel { font-size: 11px; color: var(--dim); margin: 8px 0 4px; letter-spacing: .04em; }
+  .lkSheet textarea.lkText { width: 100%; box-sizing: border-box; min-height: 80px; font-size: 12px; line-height: 1.55; font-family: inherit; color: #4a463c; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+  .lkSheet textarea.lkText:focus { border-color: var(--gold); outline: none; }
+  .lkNoteLine { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #4a463c; padding: 3px 0; }
+  .lkNoteLine .lkNoteNo { color: var(--dim); flex: 0 0 auto; }
+  .lkNoteLine .lkNoteTxt { flex: 1; min-width: 0; }
+  .lkActions { display: flex; align-items: center; gap: 8px; padding: 8px 12px 12px; }
+  .lkActions .hint { flex: 1; min-width: 0; }
+  .lkActions button { padding: 4px 12px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -175,8 +207,15 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     <section class="sec" data-tab="art">
       <h2>形象<span class="tag">不喂裁判</span></h2>
       <label class="row"><span>默认服装</span>
-        <select id="attireMode"><option value="period">时代装</option><option value="modern">现代装</option></select>
+        <select id="attireMode"><option value="period">世界装</option><option value="modern">现代装</option></select>
       </label>
+      <label class="row"><span>外貌写法</span>
+        <select id="lookMode"><option value="manual">手动写</option><option value="auto">模型识别并自动填充</option></select>
+      </label>
+      <label class="row hidden" id="lookModelRow"><span>识别模型</span>
+        <select id="lookModel"></select>
+      </label>
+      <div class="hint" id="lookModeHint"></div>
       <div id="cards"></div>
     </section>
 
@@ -511,6 +550,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
   function renderCards() {
     var v = state.visuals;
     $('attireMode').value = v.attireMode || 'period';
+    $('lookMode').value = v.lookMode === 'auto' ? 'auto' : 'manual';
     var host = $('cards');
     host.innerHTML = '';
     PLAYERS.forEach(function (name) {
@@ -523,7 +563,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
 
       var wrap = document.createElement('div');
       wrap.className = 'thumbWrap';
-      // 「人物形象」：旁边留出来的图片区，多张时折起来（以后三视图就贴这儿）
+      // 「人物形象」：旁边留出来的图片区，多张时可展开浮窗（以后三视图就贴这儿）
       var pbox = document.createElement('div');
       pbox.className = 'portraitBox';
       pbox.dataset.who = name;
@@ -532,9 +572,10 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       col.className = 'col';
       var look = document.createElement('textarea');
       look.value = card.look || '';
-      look.placeholder = '英文外貌短语';
+      look.placeholder = '英文外貌短语：发型、瞳色、脸型、体型……';
       look.dataset.field = 'look';
       look.dataset.who = name;
+      col.appendChild(look);
       var file = document.createElement('input');
       file.type = 'file';
       file.accept = 'image/png,image/jpeg,image/webp';
@@ -547,22 +588,71 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       up.className = 'ghost uploadPortrait';
       up.textContent = '上传形象图片';
       up.onclick = function () { file.click(); };
+      var rec = document.createElement('button');
+      rec.type = 'button';
+      rec.className = 'ghost recognizeLook';
+      rec.textContent = '识别并写入';
+      rec.title = '让模型读形象图，写出英文外貌短语填进上面的框；填完还能手改';
+      var upState = document.createElement('span');
+      upState.className = 'hint';
+      rec.onclick = function () { recognizeLook(name, look, rec, upState); };
+      var undo = document.createElement('button');
+      undo.type = 'button';
+      undo.className = 'ghost undoLook hidden';
+      undo.textContent = '退回上一次';
+      undo.title = '把外貌改回识别之前的写法';
+      undo.dataset.who = name;
+      undo.onclick = function () { undoLook(name, look, undo, upState); };
+      paintUndo(name, look, undo);
+      var pfile = document.createElement('input');
+      pfile.type = 'file';
+      pfile.accept = '.txt,.md,text/plain,text/markdown';
+      pfile.className = 'hidden';
+      pfile.onchange = function () {
+        var f = (pfile.files || [])[0];
+        pfile.value = '';
+        if (f) readPresetFile(name, look, f, upState);
+      };
+      var pre = document.createElement('button');
+      pre.type = 'button';
+      pre.className = 'ghost uploadPreset';
+      pre.textContent = '上传形象预设';
+      pre.title = '读一个 .txt / .md 的人物设定文件；先摊开给你看，再选「直接写入」或「交给模型整理」';
+      pre.onclick = function () { pfile.click(); };
       var upRow = document.createElement('div');
       upRow.className = 'uploadRow';
       upRow.appendChild(up);
+      upRow.appendChild(rec);
+      upRow.appendChild(pre);
+      upRow.appendChild(undo);
       upRow.appendChild(file);
-      col.appendChild(look);
-      col.appendChild(upRow);
+      upRow.appendChild(pfile);
+      if (card.lookPreset) {
+        var seePre = document.createElement('button');
+        seePre.type = 'button';
+        seePre.className = 'ghost viewPreset';
+        seePre.textContent = '查看预设';
+        seePre.title = '看／改已保存的形象预设原文';
+        seePre.onclick = function () { openPresetSheet(name, look, card.lookPreset, upState); };
+        upRow.appendChild(seePre);
+      }
+      upRow.appendChild(upState);
       wrap.appendChild(pbox);
       wrap.appendChild(col);
       box.appendChild(wrap);
+      box.appendChild(upRow);
 
-      box.appendChild(row('服装档', selectOf([['auto', '跟随默认'], ['period', '时代装'], ['modern', '现代装']], card.attire, 'attire', name)));
-      box.appendChild(row('时代装', textOf(card.attirePeriod, 'attirePeriod', name)));
-      box.appendChild(row('现代装', textOf(card.attireModern, 'attireModern', name)));
+      box.appendChild(row('服装档', selectOf([['auto', '跟随默认'], ['period', '世界装'], ['modern', '现代装']], card.attire, 'attire', name)));
+      box.appendChild(row('世界装', textOf(card.attirePeriod, 'attirePeriod', name)));
+      var mHint = document.createElement('div');
+      mHint.className = 'hint';
+      mHint.textContent = '现代装写在形象预设里（单独一行「现代装：…」），上传预设文件时一并读进来。';
+      box.appendChild(mHint);
       box.appendChild(row('种子', numberOf(card.seed, 'seed', name)));
       host.appendChild(box);
     });
+    fillLookModels();
+    applyLookMode();
   }
   function row(label, control) {
     var el = document.createElement('label');
@@ -934,6 +1024,451 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
     next();
   }
 
+  // ---------- 外貌写法：手动写 / 模型识别 ----------
+  var lookModels = [];
+  function fillLookModels() {
+    var sel = $('lookModel');
+    if (!sel) return;
+    var cur = (state.visuals && state.visuals.lookModel) || sel.value || '';
+    sel.innerHTML = '';
+    sel.add(new Option('（自动挑视觉模型）', ''));
+    lookModels.forEach(function (m) {
+      var text = m.name === m.model ? m.name : (m.name || m.model || m.id) + '（' + m.model + '）';
+      sel.add(new Option(text, m.id));
+    });
+    sel.value = cur;
+    if (sel.value !== cur) sel.value = '';
+  }
+  function applyLookMode() {
+    var auto = $('lookMode').value === 'auto';
+    $('lookModelRow').classList.toggle('hidden', !auto);
+    $('lookModeHint').textContent = auto
+      ? '模型识别：上传形象图后点图旁边的「识别并写入」，模型读图写出英文外貌短语填进框里；填完照样能手改，改完点「存」。'
+      : '手动写英文外貌短语：性别与年龄感、发型发色、瞳色、脸型、体型、胡须等，逗号分隔。';
+    var btns = document.querySelectorAll('#cards .recognizeLook');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('hidden', !auto);
+  }
+  function saveLookPrefs() {
+    if (!state.visuals) return;
+    var v = state.visuals;
+    api('settings/visuals', {
+      visuals: { players: v.players, attireMode: $('attireMode').value, lookMode: $('lookMode').value, lookModel: $('lookModel').value }
+    }).then(function (data) {
+      state.visuals = data.visuals;
+      applyLookMode();
+      note($('saveState'), '外貌写法改成「' + ($('lookMode').value === 'auto' ? '模型识别并自动填充' : '手动写') + '」，立刻生效', 'ok');
+    }).catch(function (error) { note($('saveState'), '外貌写法没存上：' + error.message, 'bad'); });
+  }
+  $('lookMode').onchange = function () { applyLookMode(); saveLookPrefs(); };
+  $('lookModel').onchange = saveLookPrefs;
+  api('settings/gm', {}).then(function (data) {
+    lookModels = Array.isArray(data.models) ? data.models : [];
+    fillLookModels();
+  }).catch(function () { fillLookModels(); });
+  // 识别前先勾选要喂给模型的图（全选 / 手勾）→ 识别 → 预览（可改）→ 写入；写入后可「退回上一次」。
+  var lkSheet = null;
+  var lkDragClean = null;
+  function closeLkSheet() {
+    if (lkDragClean) { lkDragClean(); lkDragClean = null; }
+    if (lkSheet && lkSheet.parentNode) lkSheet.parentNode.removeChild(lkSheet);
+    lkSheet = null;
+  }
+  function placeLkSheet(sheet) {
+    // 居中在视口里，不再贴着按钮往下掉
+    sheet.style.left = '0px'; sheet.style.top = '0px';
+    var w = sheet.offsetWidth || 384;
+    var h = sheet.offsetHeight || 320;
+    var x = Math.round((window.innerWidth - w) / 2);
+    var y = Math.round((window.innerHeight - h) / 2);
+    x = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8));
+    y = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8));
+    sheet.style.left = x + 'px';
+    sheet.style.top = y + 'px';
+  }
+  function dragLkSheet(sheet) {
+    var head = sheet.querySelector('.lkHead');
+    if (!head) return;
+    head.addEventListener('pointerdown', function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+      ev.preventDefault();
+      var rect = sheet.getBoundingClientRect();
+      var ox = ev.clientX - rect.left, oy = ev.clientY - rect.top;
+      function move(e) {
+        var x = Math.max(0, Math.min(window.innerWidth - 80, e.clientX - ox));
+        var y = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - oy));
+        sheet.style.left = x + 'px'; sheet.style.top = y + 'px';
+      }
+      function up() {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        lkDragClean = null;
+      }
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      lkDragClean = up;
+    });
+  }
+  function lkHead(titleText, tipText) {
+    var head = document.createElement('div');
+    head.className = 'lkHead';
+    var b = document.createElement('b');
+    b.textContent = titleText;
+    var tip = document.createElement('span');
+    tip.className = 'lkTip';
+    tip.textContent = tipText || '';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'ghost';
+    close.textContent = '收起';
+    close.onclick = closeLkSheet;
+    head.appendChild(b); head.appendChild(tip); head.appendChild(close);
+    return head;
+  }
+  function lookPrevGet(name) { try { return localStorage.getItem('duo-look-prev:' + name) || ''; } catch (e) { return ''; } }
+  function lookPrevSet(name, text) { try { if (text) localStorage.setItem('duo-look-prev:' + name, text); else localStorage.removeItem('duo-look-prev:' + name); } catch (e) {} }
+  function lookValid(text) { return typeof text === 'string' && text.trim().length >= 10 && text.trim().length <= 400 && /[a-z]/i.test(text) && !/[^\x20-\x7e\s]/.test(text); }
+  function paintUndo(name, look, btn) {
+    if (!btn) return;
+    var prev = lookPrevGet(name);
+    btn.classList.toggle('hidden', !(prev && prev !== look.value));
+  }
+  function undoLook(name, look, btn, stateEl) {
+    var prev = lookPrevGet(name);
+    if (!prev) return;
+    api('settings/look-apply', { who: name, look: prev }).then(function (data) {
+      if (!state.visuals.players[name]) state.visuals.players[name] = {};
+      state.visuals.players[name].look = data.look;
+      look.value = data.look;
+      lookPrevSet(name, '');
+      paintUndo(name, look, btn);
+      note(stateEl, '外貌退回上一次了', 'ok');
+    }).catch(function (error) {
+      note(stateEl, '退回没成：' + error.message, 'bad');
+    });
+  }
+  function notesOfCard(card) { return (card && card.portraitNotes && typeof card.portraitNotes === 'object') ? card.portraitNotes : {}; }
+  function recognizeLook(name, look, btn, stateEl) {
+    var card = state.visuals && state.visuals.players ? state.visuals.players[name] : null;
+    var list = portraitListOf(card);
+    if (!list.length) { note(stateEl, '先传一张形象图，再让模型识别', 'bad'); return; }
+    closeLkSheet();
+    var picked = {};
+    list.forEach(function (_, n) { if (n < 4) picked[n] = true; });
+    var sheet = document.createElement('div');
+    sheet.className = 'lkSheet';
+    sheet.appendChild(lkHead('识别「' + (PLAYER_LABEL[name] || name) + '」· 选图', '勾几张喂给模型；拖这条标题栏'));
+    var body = document.createElement('div');
+    body.className = 'lkBody';
+    var allRow = document.createElement('div');
+    allRow.className = 'lkAllRow';
+    var allLab = document.createElement('label');
+    var allChk = document.createElement('input');
+    allChk.type = 'checkbox';
+    allLab.appendChild(allChk);
+    allLab.appendChild(document.createTextNode('全选'));
+    var cnt = document.createElement('span');
+    allRow.appendChild(allLab);
+    allRow.appendChild(cnt);
+    body.appendChild(allRow);
+    var grid = document.createElement('div');
+    grid.className = 'lkPickGrid';
+    var cells = [];
+    var go = document.createElement('button');
+    function refresh() {
+      var on = 0;
+      list.forEach(function (_, n) { if (picked[n]) on++; });
+      cells.forEach(function (cell, n) {
+        cell.classList.toggle('on', !!picked[n]);
+        cell.querySelector('.lkTick').textContent = picked[n] ? '\u2713' : '';
+      });
+      allChk.checked = on === list.length;
+      allChk.indeterminate = on > 0 && on < list.length;
+      cnt.textContent = '已选 ' + on + ' / ' + list.length + ' 张';
+      go.disabled = on === 0;
+    }
+    list.forEach(function (file, n) {
+      var cell = document.createElement('div');
+      cell.className = 'lkPickCell';
+      cell.title = notesOfCard(card)[file] || ('第 ' + (n + 1) + ' 张');
+      var img = document.createElement('img');
+      img.src = portraitSrc(name, n);
+      img.alt = '形象图 ' + (n + 1);
+      img.draggable = false;
+      cell.appendChild(img);
+      var tick = document.createElement('span');
+      tick.className = 'lkTick';
+      cell.appendChild(tick);
+      cell.onclick = function () { if (picked[n]) delete picked[n]; else picked[n] = true; refresh(); };
+      cells.push(cell);
+      grid.appendChild(cell);
+    });
+    allChk.onchange = function () {
+      if (allChk.checked) list.forEach(function (_, n) { picked[n] = true; });
+      else picked = {};
+      refresh();
+    };
+    body.appendChild(grid);
+    sheet.appendChild(body);
+    var acts = document.createElement('div');
+    acts.className = 'lkActions';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'ghost';
+    cancel.textContent = '取消';
+    cancel.onclick = closeLkSheet;
+    var hintEl = document.createElement('span');
+    hintEl.className = 'hint';
+    go.type = 'button';
+    go.textContent = '识别选中的图';
+    go.onclick = function () {
+      var indexes = Object.keys(picked).map(Number).filter(function (n) { return picked[n]; }).sort(function (a, b) { return a - b; });
+      if (!indexes.length) return;
+      closeLkSheet();
+      btn.disabled = true;
+      btn.textContent = '识别中…';
+      note(stateEl, '模型在读 ' + indexes.length + ' 张图，几秒钟…');
+      api('settings/look-vision', { who: name, model: $('lookModel').value || '', indexes: indexes }).then(function (data) {
+        openLookPreview(name, look, btn, stateEl, data);
+      }).catch(function (error) {
+        note(stateEl, '识别没成：' + error.message, 'bad');
+      }).then(function () {
+        btn.disabled = false;
+        btn.textContent = '识别并写入';
+      });
+    };
+    acts.appendChild(hintEl);
+    acts.appendChild(cancel);
+    acts.appendChild(go);
+    sheet.appendChild(acts);
+    document.body.appendChild(sheet);
+    placeLkSheet(sheet, btn);
+    dragLkSheet(sheet);
+    lkSheet = sheet;
+    refresh();
+  }
+  function readPresetFile(name, look, file, stateEl) {
+    if (file.size > 400 * 1024) { note(stateEl, '预设文件太大（上限 400 KB）', 'bad'); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var text = String(rd.result || '').trim();
+      if (!text) { note(stateEl, '这个文件是空的', 'bad'); return; }
+      openPresetSheet(name, look, text, stateEl);
+    };
+    rd.onerror = function () { note(stateEl, '读文件失败', 'bad'); };
+    rd.readAsText(file, 'utf-8');
+  }
+  // 形象预设：先把原文摊开（可改），选「直接写入」或「交给模型整理」出英文预览，再点「写入」落盘。
+  function openPresetSheet(name, look, rawText, stateEl) {
+    closeLkSheet();
+    var before = look.value;
+    var sheet = document.createElement('div');
+    sheet.className = 'lkSheet';
+    sheet.appendChild(lkHead('形象预设 · ' + (PLAYER_LABEL[name] || name), '看一眼，可以改；先整理成英文再写入'));
+    var body = document.createElement('div');
+    body.className = 'lkBody';
+    var lab0 = document.createElement('div');
+    lab0.className = 'lkLabel';
+    lab0.textContent = '预设原文（可改；单独一行「现代装：…」会归到现代装）';
+    var src = document.createElement('textarea');
+    src.className = 'lkText';
+    src.value = rawText;
+    body.appendChild(lab0);
+    body.appendChild(src);
+    var pickRow = document.createElement('div');
+    pickRow.className = 'lkActions';
+    var direct = document.createElement('button');
+    direct.type = 'button';
+    direct.className = 'ghost';
+    direct.textContent = '直接写入（翻成英文，不重排）';
+    var model = document.createElement('button');
+    model.type = 'button';
+    model.className = 'ghost';
+    model.textContent = '交给模型整理';
+    pickRow.appendChild(direct);
+    pickRow.appendChild(model);
+    body.appendChild(pickRow);
+    var lab1 = document.createElement('div');
+    lab1.className = 'lkLabel';
+    lab1.textContent = '外貌（英文，可改）';
+    var outLook = document.createElement('textarea');
+    outLook.className = 'lkText';
+    outLook.placeholder = '点上面那颗按钮，这里出整理好的英文短语';
+    body.appendChild(lab1);
+    body.appendChild(outLook);
+    var lab2 = document.createElement('div');
+    lab2.className = 'lkLabel';
+    lab2.textContent = '现代装（英文，可改；空着就是没有这一档）';
+    var outModern = document.createElement('textarea');
+    outModern.className = 'lkText';
+    outModern.placeholder = '预设里有「现代装：…」那行才会填进来';
+    body.appendChild(lab2);
+    body.appendChild(outModern);
+    sheet.appendChild(body);
+    var acts = document.createElement('div');
+    acts.className = 'lkActions';
+    var hintEl = document.createElement('span');
+    hintEl.className = 'hint';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'ghost';
+    cancel.textContent = '取消';
+    cancel.onclick = closeLkSheet;
+    var write = document.createElement('button');
+    write.type = 'button';
+    write.textContent = '写入';
+    write.disabled = true;
+    acts.appendChild(hintEl);
+    acts.appendChild(cancel);
+    acts.appendChild(write);
+    sheet.appendChild(acts);
+    document.body.appendChild(sheet);
+    placeLkSheet(sheet);
+    dragLkSheet(sheet);
+    lkSheet = sheet;
+    function ask(via) {
+      var text = src.value.trim();
+      if (!text) { note(hintEl, '预设原文是空的', 'bad'); return; }
+      direct.disabled = true;
+      model.disabled = true;
+      note(hintEl, via === 'model' ? '模型在整理…' : '在翻成英文…');
+      api('settings/look-preset', { who: name, text: text, via: via, model: $('lookModel').value || '' }).then(function (data) {
+        outLook.value = data.look || '';
+        outModern.value = data.modern || '';
+        write.disabled = false;
+        note(hintEl, '整理好了（' + (data.usedModel || '模型') + '），看完可以改，再点「写入」', 'ok');
+      }).catch(function (error) {
+        note(hintEl, '没成：' + error.message, 'bad');
+      }).then(function () { direct.disabled = false; model.disabled = false; });
+    }
+    direct.onclick = function () { ask('direct'); };
+    model.onclick = function () { ask('model'); };
+    write.onclick = function () {
+      var text = src.value.trim();
+      var lookText = outLook.value.trim();
+      if (!lookValid(lookText)) { note(hintEl, '外貌得是 10–400 字的英文短语', 'bad'); return; }
+      var modern = outModern.value.trim();
+      if (modern && (modern.length < 3 || modern.length > 200 || !/[a-z]/i.test(modern) || /[^\x20-\x7e]/.test(modern))) {
+        note(hintEl, '现代装得是 3–200 字的英文短语，或者留空', 'bad');
+        return;
+      }
+      write.disabled = true;
+      api('settings/look-preset', { who: name, text: text, look: lookText, modern: modern, apply: true }).then(function (applied) {
+        if (!state.visuals.players[name]) state.visuals.players[name] = {};
+        state.visuals.players[name].look = applied.look;
+        state.visuals.players[name].lookPreset = applied.lookPreset;
+        if (applied.modern) state.visuals.players[name].attireModern = applied.modern;
+        else delete state.visuals.players[name].attireModern;
+        look.value = applied.look;
+        lookPrevSet(name, lookValid(before) && before !== applied.look ? before : '');
+        var undoBtn = document.querySelector('#cards .undoLook[data-who="' + name + '"]');
+        paintUndo(name, look, undoBtn);
+        note(stateEl, '形象预设写好了，外貌换成整理后的英文', 'ok');
+        closeLkSheet();
+      }).catch(function (error) {
+        write.disabled = false;
+        note(hintEl, '写入没成：' + error.message, 'bad');
+      });
+    };
+  }
+  function openLookPreview(name, look, btn, stateEl, data) {
+    closeLkSheet();
+    var before = look.value;   // 写之前的样子，供「退回上一次」
+    var sheet = document.createElement('div');
+    sheet.className = 'lkSheet';
+    sheet.appendChild(lkHead('识别结果 · ' + (PLAYER_LABEL[name] || name), '看一眼，不对就改；拖这条标题栏'));
+    var body = document.createElement('div');
+    body.className = 'lkBody';
+    var lab1 = document.createElement('div');
+    lab1.className = 'lkLabel';
+    lab1.textContent = '外貌（英文，可改）';
+    var ta = document.createElement('textarea');
+    ta.className = 'lkText';
+    ta.value = data.look;
+    body.appendChild(lab1);
+    body.appendChild(ta);
+    var notesIn = Array.isArray(data.notes) ? data.notes : [];
+    var lab2 = document.createElement('div');
+    lab2.className = 'lkLabel';
+    lab2.textContent = notesIn.length ? '每张图的备注（只填空白的；已有备注不覆盖，点一下可清空这条）' : '每张图的备注（这次没认出来）';
+    body.appendChild(lab2);
+    var lines = [];
+    notesIn.forEach(function (it) {
+      var line = document.createElement('div');
+      line.className = 'lkNoteLine';
+      var no = document.createElement('span');
+      no.className = 'lkNoteNo';
+      no.textContent = '第 ' + (it.n + 1) + ' 张';
+      var txt = document.createElement('span');
+      txt.className = 'lkNoteTxt';
+      if (it.has) { txt.textContent = '已有备注，保留不覆盖'; txt.style.color = 'var(--dim)'; }
+      else if (it.text) {
+        txt.textContent = it.text;
+        line.style.cursor = 'pointer';
+        line.title = '点一下清空这条';
+        line.onclick = function () {
+          if (line.dataset.clear === '1') { delete line.dataset.clear; txt.textContent = it.text; txt.style.color = ''; }
+          else { line.dataset.clear = '1'; txt.textContent = '（不写）'; txt.style.color = 'var(--dim)'; }
+        };
+      } else { txt.textContent = '（空）'; txt.style.color = 'var(--dim)'; }
+      line.appendChild(no);
+      line.appendChild(txt);
+      lines.push(line);
+      body.appendChild(line);
+    });
+    sheet.appendChild(body);
+    var acts = document.createElement('div');
+    acts.className = 'lkActions';
+    var hintEl = document.createElement('span');
+    hintEl.className = 'hint';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'ghost';
+    cancel.textContent = '取消';
+    cancel.onclick = closeLkSheet;
+    var write = document.createElement('button');
+    write.type = 'button';
+    write.textContent = '写入';
+    write.onclick = function () {
+      var text = ta.value.trim();
+      if (!lookValid(text)) { note(hintEl, '外貌得是 10–400 字的英文短语', 'bad'); return; }
+      var notesOut = [];
+      notesIn.forEach(function (it, i) {
+        if (it.has || !it.text) return;
+        var lineEl = lines[i];
+        if (lineEl && lineEl.dataset && lineEl.dataset.clear === '1') return;
+        notesOut.push({ n: it.n, text: it.text });
+      });
+      write.disabled = true;
+      api('settings/look-apply', { who: name, look: text, notes: notesOut, usedModel: data.usedModel || '' }).then(function (applied) {
+        if (!state.visuals.players[name]) state.visuals.players[name] = {};
+        state.visuals.players[name].look = applied.look;
+        if (Array.isArray(applied.notes)) {
+          var list = portraitListOf(state.visuals.players[name]);
+          var map = {};
+          list.forEach(function (file, i) { if (applied.notes[i]) map[file] = applied.notes[i]; });
+          if (Object.keys(map).length) state.visuals.players[name].portraitNotes = map;
+          else delete state.visuals.players[name].portraitNotes;
+        }
+        look.value = applied.look;
+        lookPrevSet(name, lookValid(before) && before !== applied.look ? before : '');
+        paintUndo(name, look, btn.parentNode && btn.parentNode.querySelector('.undoLook'));
+        var kept = (applied.applied || []).filter(function (x) { return x.kept; }).length;
+        note(stateEl, '写好了（' + (data.usedModel || '模型') + '）' + (kept ? '，' + kept + ' 条旧备注保留' : '') + '，框里还能改', 'ok');
+        closeLkSheet();
+      }).catch(function (error) {
+        write.disabled = false;
+        note(hintEl, '写入没成：' + error.message, 'bad');
+      });
+    };
+    acts.appendChild(hintEl);
+    acts.appendChild(cancel);
+    acts.appendChild(write);
+    sheet.appendChild(acts);
+    document.body.appendChild(sheet);
+    placeLkSheet(sheet, btn);
+    dragLkSheet(sheet);
+    lkSheet = sheet;
+  }
   // ---------- 存 ----------
   $('save').onclick = function () {
     var btn = $('save');
@@ -961,6 +1496,8 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       card.seed = state.visuals.players[name].seed;
       card.portrait = state.visuals.players[name].portrait;
       if (Array.isArray(state.visuals.players[name].portraits)) card.portraits = state.visuals.players[name].portraits.slice();
+      if (state.visuals.players[name].portraitNotes) card.portraitNotes = state.visuals.players[name].portraitNotes;
+      if (state.visuals.players[name].lookPreset) card.lookPreset = state.visuals.players[name].lookPreset;
       players[name] = card;
     });
     document.querySelectorAll('#cards [data-field]').forEach(function (input) {

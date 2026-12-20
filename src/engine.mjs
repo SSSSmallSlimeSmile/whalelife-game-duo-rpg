@@ -284,9 +284,10 @@ function readVisualCards() {
   return normalizeVisuals(raw);
 }
 
-function snapshotWorldArt({ attireEra, npcs, rooms }) {
+function snapshotWorldArt({ attireEra, attire, npcs, rooms }) {
   // 包内的房间表已经带有三段场景描述和光影，不再反解出图提示词。
-  return structuredClone({ attireEra, npcs, rooms });
+  // attire 是世界的初始服装（human / whale 两段英文）；老包没有就是 null。
+  return structuredClone({ attireEra, attire: attire ?? null, npcs, rooms });
 }
 
 // 旧档只在传入的内存快照上补缺项，已有的空名册也有效。
@@ -296,7 +297,10 @@ export function worldOf(state = {}) {
     if (state.players) console.warn('旧档缺少 worldId，回落到默认世界 ' + state.worldId);
   }
   state.worldArt ??= snapshotWorldArt(defaultWorld.worldArt);
-  return { worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state) };
+  return {
+    worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state),
+    outfits: state.outfits ?? null, scenarioAttire: state.scenarioSnapshot?.attire ?? null,
+  };
 }
 
 const ROOM_ID = /^[a-z][a-z0-9_]{1,23}$/;
@@ -883,7 +887,8 @@ export const GM_HELP =
   '写法：道具 <名字> 铁项圈 ／ 给 <名字> 铜铃｜纪念物｜能唤来旧友｜携带 ／ 拿走 <名字> 火把 ／ 血 <名字> +5 ／ 金 <名字> -3 ／ 线索 木马=托比亚斯削的 ／ ' +
   '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
-  '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗';
+  '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗 ／ ' +
+  '衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 export function askRulesNow(settings = gmSettings()) {
@@ -891,7 +896,7 @@ export function askRulesNow(settings = gmSettings()) {
   return ASK_RULES.replace('__ASK_LEN__', '场面 ' + lo + ' 到 ' + hi + ' 字');
 }
 
-const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。__ASK_LEN__：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。__ASK_LEN__：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、outfits、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
 
 function findPlayer(state, word) {
   const name = String(word ?? '').trim();
@@ -963,6 +968,20 @@ function applyGmNote(state, body) {
       if (!key) throw Error('写法：线索 木马=托比亚斯削的');
       state.flags[key] = value;
       return ok('线索记下：' + key + (value ? '（' + value + '）' : ''));
+    }
+    case '衣服': case '服装': {
+      const player = findPlayer(state, rest[0]);
+      const tail = rest.slice(1).join(' ').trim();
+      if (!player || !tail) throw Error('写法：衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原');
+      state.outfits ??= {};
+      if (tail === '还原' || tail === '重置' || tail === '恢复') {
+        delete state.outfits[player.role];
+        return ok(player.name + ' 换回世界包给的那身');
+      }
+      const text = tail.replace(/^换(成|上|为|回)?\s*/, '').trim().slice(0, 200);
+      if (text.length < 2) throw Error('要写清换成什么，比如：衣服 小幽 换成 一件灰斗篷');
+      state.outfits[player.role] = text;
+      return ok(player.name + ' 换成了「' + text + '」');
     }
     case '传送': {
       const player = findPlayer(state, rest[0]);
@@ -1830,7 +1849,10 @@ function freezePrefix(state, sc) {
     // 卡按角色槽存，名字变了也找得到同一张。
     const card = visuals.players[p.role] ?? visuals.players[p.name];
     const attire = card?.attire === 'auto' ? visuals.attireMode : card?.attire;
-    const clothes = attire === 'modern' ? card?.attireModern : card?.attirePeriod;
+    const worldCoat = state.worldArt?.attire ?? null;
+    const scCoat = state.scenarioSnapshot?.attire ?? null;
+    const clothes = attire === 'modern' ? card?.attireModern
+      : (state.outfits?.[p.role] || scCoat?.[p.role] || worldCoat?.[p.role] || card?.attirePeriod);
     const stats = Object.entries(p.stats).map(([key, n]) => key + n).join('/');
     return [p.name, stats, card?.look, clothes].filter(Boolean).join('，');
   });
@@ -2039,6 +2061,19 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       const before = player.status.length;
       player.status = player.status.filter(item => item.name !== name);
       if (player.status.length < before) log.push(`${player.name} 不再「${name}」`);
+    }
+  }
+  for (const entry of gm.outfits ?? []) {
+    const player = state.players.find(p => p.name === entry?.actor) ?? findPlayer(state, entry?.actor);
+    if (!player || !player.role) continue;
+    const text = typeof entry?.text === 'string' ? entry.text.trim().slice(0, 200) : '';
+    state.outfits ??= {};
+    if (text) {
+      state.outfits[player.role] = text;
+      log.push(player.name + ' 换上了：' + text.slice(0, 40));
+    } else if (entry?.reset === true || entry?.text === '') {
+      delete state.outfits[player.role];
+      log.push(player.name + ' 换回了世界包给的那身');
     }
   }
   // 本轮先判定，再成长。问裁判和主动收尾不消耗回合。

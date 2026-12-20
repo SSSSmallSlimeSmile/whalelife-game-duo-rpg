@@ -40,5 +40,9 @@
       ],
       "gold": 12
     }
+  },
+  "attire": {
+    "human": "plain grey utility jumpsuit, magnetic tool belt, scuffed station boots",
+    "whale": "standard-issue station coverall with rolled sleeves, worn canvas sneakers, thin data-slate harness"
   }
 }

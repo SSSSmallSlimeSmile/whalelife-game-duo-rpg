@@ -13,19 +13,19 @@ export const DEFAULT_VISUALS = {
   "style": "anime",
   "attireEra": "medieval 14th century European fantasy village",
   "attireMode": "period",
+  "lookMode": "manual",
+  "lookModel": "",
   "players": {
     "human": {
       "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
       "attire": "auto",
       "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
-      "attireModern": "dark grey zipped jacket, black jeans, worn sneakers",
       "seed": 111111
     },
     "whale": {
       "look": "woman in her late twenties, black hair in a short blunt bob cut at the jawline, a faint crimson streak through the left fringe, red eyes, faint knowing half-smile, mature features, sharp jawline, slim",
       "attire": "auto",
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
-      "attireModern": "grey long wool coat, black turtleneck sweater, dark pleated skirt, black ankle boots",
       "seed": 222222
     }
   },
@@ -93,12 +93,15 @@ const validAttireText = text => typeof text === 'string' && text.trim().length >
 const validLook = look => typeof look === 'string' && look.trim().length >= 10 && look.trim().length <= 400
   && /[a-z]/i.test(look) && !/[^\x20-\x7e\s]/.test(look);
 
-/** @returns {{players: Record<string, {look: string, attire: string, portrait?: string, portraits?: string[], portraitNotes?: Record<string, string>, seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
+/** @returns {{players: Record<string, {look: string, attire: string, attirePeriod?: string, attireModern?: string, lookPreset?: string, portrait?: string, portraits?: string[], portraitNotes?: Record<string, string>, seed?: number}>, npcs: typeof DEFAULT_VISUALS.npcs, style: string, attireEra: string}} */
 export function normalizeVisuals(raw) {
   const result = structuredClone(DEFAULT_VISUALS);
   if (['period', 'modern'].includes(raw?.attireMode)) result.attireMode = raw.attireMode;
   // 世界包可以带自己的时代：别让卡上的中世纪一直压着它。
   if (validAttireText(raw?.attireEra)) result.attireEra = raw.attireEra.trim();
+  // 外貌写法：manual 手写 / auto 模型识别形象图后自动填充；lookModel 空 = 自动挑视觉模型。
+  if (raw?.lookMode === 'auto' || raw?.lookMode === 'manual') result.lookMode = raw.lookMode;
+  if (typeof raw?.lookModel === 'string' && raw.lookModel.trim().length <= 64) result.lookModel = raw.lookModel.trim();
   // 新文件用角色槽当键；旧文件用玩家名，按顺序落到 human / whale。
   const rawCards = raw?.players && typeof raw.players === 'object' ? raw.players : {};
   const oldCards = Object.entries(rawCards).filter(([key]) => !ROLE_KEYS.includes(key) && !LEGACY_KEYS.includes(key));
@@ -110,6 +113,8 @@ export function normalizeVisuals(raw) {
     if (['auto', 'period', 'modern'].includes(value.attire)) card.attire = value.attire;
     if (validAttireText(value.attirePeriod)) card.attirePeriod = value.attirePeriod.trim();
     if (validAttireText(value.attireModern)) card.attireModern = value.attireModern.trim();
+    // 形象预设：玩家自己上传/粘贴的原文（任意语言），不被识别覆盖，编辑形象时当准绳。
+    if (typeof value.lookPreset === 'string' && value.lookPreset.trim()) card.lookPreset = value.lookPreset.trim().slice(0, 2000);
     // 留空的固定种子不写入文件，每次出图重新抽取。
     if (!Object.hasOwn(value, 'seed')) delete card.seed;
     else if (validSeed(value.seed)) card.seed = value.seed;
@@ -156,13 +161,18 @@ export async function writeVisuals(dir, obj, signal) {
     const card = cards[name];
     if (!validLook(card?.look)) throw Error(name + '的外貌（look）须为 10–400 个字符的英文短语');
     if (!['auto', 'period', 'modern'].includes(card.attire)) throw Error(name + '的服装（attire）只能是 auto、period 或 modern');
-    for (const [field, label] of [['attirePeriod', '时代装'], ['attireModern', '现代装']]) {
-      if (Object.hasOwn(card, field) && !validAttireText(card[field])) throw Error(name + '的' + label + '描述须为 3–200 个字符的英文短语');
+    for (const [field, label] of [['attirePeriod', '世界装'], ['attireModern', '现代装']]) {
+      if (!Object.hasOwn(card, field)) continue;
+      // 现代装可以留空（空 = 没有这一档）；世界装要真填。
+      if (field === 'attireModern' && String(card[field] ?? '').trim() === '') continue;
+      if (!validAttireText(card[field])) throw Error(name + '的' + label + '描述须为 3–200 个字符的英文短语');
     }
     if (Object.hasOwn(card, 'seed') && !validSeed(card.seed)) throw Error(name + '的种子（seed）须为 100000–999999999 的整数');
   }
   const saved = await readVisuals(dir);
   if (obj?.attireMode) saved.attireMode = normalizeVisuals({ attireMode: obj.attireMode }).attireMode;
+  if (obj?.lookMode === 'manual' || obj?.lookMode === 'auto') saved.lookMode = obj.lookMode;
+  if (typeof obj?.lookModel === 'string') saved.lookModel = obj.lookModel.trim().slice(0, 64);
   saved.players = normalizeVisuals({ players: cards }).players;
   await writeFile(pathOf(dir), JSON.stringify(saved, null, 2) + '\n', { signal });
   return saved;

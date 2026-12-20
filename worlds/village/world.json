@@ -59,5 +59,9 @@
       ],
       "gold": 12
     }
+  },
+  "attire": {
+    "human": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
+    "whale": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots"
   }
 }
