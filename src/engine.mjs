@@ -2606,8 +2606,20 @@ export function view(state) {
   return {
     board: {
       worldId: state.worldId ?? '',
-      scenario: { id: sc.id, title: sc.title, hook: sc.hook, preface: sc.preface ?? '', goals: sc.goals, unlimited: sc.id === 'unlimited' },
-      quests,
+      scenario: {
+        id: sc.id,
+        title: fillTokens(sc.title, state),
+        hook: fillTokens(sc.hook, state),
+        preface: fillTokens(sc.preface ?? '', state),
+        goals: Array.isArray(sc.goals) ? sc.goals.map(g => fillTokens(g, state)) : fillTokens(sc.goals, state),
+        unlimited: sc.id === 'unlimited',
+      },
+      quests: quests.map(q => ({
+        ...q,
+        title: fillTokens(q.title ?? '', state),
+        note: fillTokens(q.note ?? '', state),
+        candidates: Array.isArray(q.candidates) ? q.candidates.map(c => fillTokens(c, state)) : q.candidates,
+      })),
       questsAllClosed: quests.length > 0 && quests.every(q => ['done', 'failed'].includes(q.state)),
       readyToEnd: state.readyToEnd === true,
       readyReason: state.readyReason ?? '',
@@ -2616,8 +2628,8 @@ export function view(state) {
       itemMeta: structuredClone(state.itemMeta ?? {}),
       room: {
         id: player.room,
-        name: room.name,
-        description: room.description,
+        name: fillTokens(room.name, state),
+        description: fillTokens(room.description ?? '', state),
         tags: [...(room.tags ?? [])],
         spots: spotsHere(state, room, player.room),
         exits: Object.entries(room.exits).map(([dir, to]) => ({
@@ -2633,7 +2645,7 @@ export function view(state) {
         })),
       },
       npcsHere: Object.entries(npcsOf(state)).filter(([, n]) => n.room === player.room)
-        .map(([id, n]) => ({ id, name: n.name, desc: n.desc })),
+        .map(([id, n]) => ({ id, name: fillTokens(n.name, state), desc: fillTokens(n.desc ?? '', state) })),
       narrative: fillTokens(sceneText(state.narrative) || sc.opening, state),
       scene: sceneText(state.scene ?? ''),
       npcLines: [...(state.npcLines ?? [])],
