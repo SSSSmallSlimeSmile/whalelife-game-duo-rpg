@@ -5,7 +5,7 @@ import { rooms, startingRoom } from './world.mjs';
 import { listScenarios } from './scenarios.mjs';
 
 export function lobbyCards(world) {
-  return listScenarios(world).map(({ id, title, hook, genre }) => ({ id, title, genre: typeof genre === 'string' ? genre.trim() : '',
+  return listScenarios(world).map(({ id, title, hook, genre, length }) => ({ id, title, genre: typeof genre === 'string' ? genre.trim() : '', length: typeof length === 'string' ? length : '',
     hook: hook.match(/^[^。！？\n]*[。！？]?/u)?.[0] || hook,
     custom: id.startsWith('custom_') }));
 }

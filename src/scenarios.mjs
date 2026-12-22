@@ -31,6 +31,15 @@ function list(value, name) {
 function texts(value, name) {
   return list(value,name).map((v,i) => field(v, name + '[' + i + ']'));
 }
+const LENGTHS = ['短篇','中篇','长篇'];
+// 长短标签：剧本自带 length 就用它；没写就按任务条数推（2 条以内短篇，3-4 中篇，5 条以上长篇；没有任务＝漫游，不打标）。
+export function lengthOf(sc) {
+  const raw = typeof sc?.length === 'string' ? sc.length.trim() : '';
+  if (LENGTHS.includes(raw)) return raw;
+  const n = Array.isArray(sc?.quests) ? sc.quests.length : 0;
+  return n === 0 ? '' : n <= 2 ? '短篇' : n <= 4 ? '中篇' : '长篇';
+}
+const withLength = list => list.map(sc => ({ ...sc, length: lengthOf(sc) }));
 function normalize(v, rooms) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error('剧本必须是一个 JSON 对象');
   const title = field(v.title,'title 标题',40);
@@ -52,7 +61,9 @@ function normalize(v, rooms) {
     return { tone, condition: field(e.condition,prefix+'condition'), vibe: field(e.vibe,prefix+'vibe') };
   });
   const genre = typeof v.genre === 'string' ? Array.from(v.genre.trim()).slice(0,8).join('') : '';
-  return { title,hook,genre,details,opening,startingRoom,quests,ends,rewards:texts(v.rewards,'rewards') };
+  const length = typeof v.length === 'string' ? v.length.trim() : '';
+  if (length && !LENGTHS.includes(length)) throw Error('length 只能写短篇、中篇、长篇，或留空');
+  return { title,hook,genre,length,details,opening,startingRoom,quests,ends,rewards:texts(v.rewards,'rewards') };
 }
 
 export function validateScenario(input, world) {
@@ -82,7 +93,7 @@ export function listScenarios(world) {
   const dir = dirOf(pack.id);
   const result = Object.values(pack.scenarios);
   let files;
-  try { files = readdirSync(dir).sort(); } catch (e) { if (e.code === 'ENOENT') return result; throw e; }
+  try { files = readdirSync(dir).sort(); } catch (e) { if (e.code === 'ENOENT') return withLength(result); throw e; }
   for (const file of files) {
     if (!file.endsWith('.json') || !customId.test(file.slice(0,-5))) continue;
     const id = file.slice(0,-5);
@@ -90,7 +101,7 @@ export function listScenarios(world) {
     try { result.push(getScenario(id, pack)); }
     catch (error) { console.warn('跳过损坏的剧本', file, error.message); }
   }
-  return result;
+  return withLength(result);
 }
 export function saveScenario(input, world) {
   const pack = packOf(world);

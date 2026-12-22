@@ -1957,3 +1957,4 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 
 /* 剧本类型小标：跟在卡片标题身后 */
 .wd-genre { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid #c9b98d; background:#f7f0dd; color:#7a6326; font-size:12px; font-weight:400; vertical-align:middle; letter-spacing:.5px }
+.wd-len { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; border:1px solid #a9b79a; background:#eef3e8; color:#4d6a3c; font-size:12px; font-weight:400; vertical-align:middle; letter-spacing:.5px }

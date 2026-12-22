@@ -4224,6 +4224,7 @@ function renderLobby(root, match, allowAbandon = false) {
         tools.append(pick);
         const heading = el('h3','',sc.title);
         if (sc.genre) heading.append(el('span','wd-genre',sc.genre));
+        if (sc.length) heading.append(el('span','wd-len',sc.length));
         card.append(el('small','',sc.custom ? '自定义' : '内置 · ' + (worldTitle || '剧本')),
           heading,el('p','',sc.hook),tools);
         list.append(card);
