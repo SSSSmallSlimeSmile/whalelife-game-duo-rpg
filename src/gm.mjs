@@ -745,6 +745,7 @@ export function parseGm(text) {
         try { const o = JSON.parse(alt); if (o && typeof o.scene === 'string') fixed = alt; } catch { /* 继续试 */ }
       }
     }
+    if (!fixed) fixed = stripStrayObjects(t);
     if (fixed) t = fixed;
   }
   try {
@@ -924,4 +925,36 @@ export function systemPrompt(detail = 1, content = 0, seats = {}) {
   const hint = detailHint(detail);
   const guard = /\bnarrative\b/.test(base) || !base.includes('overturned') || !base.includes('readyToEnd') || !/\bdc\b/.test(base) || !base.includes('growth') || !base.includes('titles') || !base.includes('伏笔') ? '\n\n' + CONTRACT_GUARD : '';
   return applyNames(`${base}${guard}\n\n${hint}\n\n${contentHint(content)}\n\n${REALITY_LINE}`, seats);
+}
+
+// 模型会在两个字段之间多塞一个没有键的对象（例如 "flags":{...},{"占位":""},"clock":{...}），
+// 对象成员后只能跟下一个 "key":，把这种多出来的对象摘掉才解析得了。
+function stripStrayObjects(src) {
+  const t = String(src ?? '');
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] !== ',') continue;
+    let k = i + 1;
+    while (k < t.length && /\s/.test(t[k])) k++;
+    if (t[k] !== '{') continue;
+    let d = 0, inStr = false, esc = false, j = k;
+    for (; j < t.length; j++) {
+      const c = t[j];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') { inStr = true; continue; }
+      if (c === '{') d++;
+      else if (c === '}') { d--; if (d === 0) break; }
+    }
+    if (j >= t.length) continue;
+    const cand = t.slice(0, i) + t.slice(j + 1);
+    try {
+      const o = JSON.parse(cand);
+      if (o && typeof o.scene === 'string') return cand;
+    } catch { /* 换下一个逗号继续试 */ }
+  }
+  return null;
 }
