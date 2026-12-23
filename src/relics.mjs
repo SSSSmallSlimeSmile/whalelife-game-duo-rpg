@@ -108,6 +108,8 @@ export function echoInfo(state) {
   if (downed || ratio <= 0.25 || d >= 0.62) baseTier = 3;
   else if (ratio <= 0.40 || d >= 0.45) baseTier = 2;
   else if (ratio <= 0.55 || d >= 0.30) baseTier = 1;
+  // 鲸席靠自己拒了磐石、或被控制后又清醒：回波共振锁在第二档，血回来了也不掉。
+  if (state?.echoResonance === true && baseTier < 2) baseTier = 2;
   const tb = state?.combat?.relicTempBoost;
   const hasBoost = !suspended && tb?.relicId === ECHO_ID && (Number(tb.rounds) || 0) > 0;
   const effectiveTier = Math.min(3, baseTier + (hasBoost ? (Number(tb.boost) || 1) : 0));
@@ -397,6 +399,13 @@ export function echoTierNotice(state, log = []) {
   log.push('【回波护主】' + (v.tier > prev ? '升到' : '回落到') + '第' + zh + '档 · ' + v.tierName + '（' + hp + '，危急度 ' + pct + '%）');
   if (!v.suspended && v.tier >= 2) state.echoBetrayImmune = true;
   if (v.tier >= 2 && prev < 2) log.push('【回波共振】两人的回波锁在一处——这一局谁也不能被拉去对立；亲密也解锁了');
+  return true;
+}
+
+// 鲸席自己回绝磐石、或被控制后又清醒：回波护主记成「回波共振」，从此免疫背叛。
+export function grantEchoResonance(state) {
+  if (!echoCfg(state) || state.echoResonance === true) return false;
+  state.echoResonance = true;
   return true;
 }
 

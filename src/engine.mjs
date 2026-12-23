@@ -17,7 +17,7 @@ import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, composeNar
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
-import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, echoFleeBonus, echoAppeal, echoAppealAdvantage, echoBlockStatus, echoSilenceAcBonus, echoSilenceFirstHit, echoApplyAnchorBoost, echoTick, echoTierNotice, echoT0Bonus, echoView, echoUnlocked, ensureEchoShield, echoBeforeHit, echoOnCarrierHit, tryUnlockEcho, echoBetrayImmune, ECHO_ID } from './relics.mjs';
+import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, echoFleeBonus, echoAppeal, echoAppealAdvantage, echoBlockStatus, echoSilenceAcBonus, echoSilenceFirstHit, echoApplyAnchorBoost, echoTick, echoTierNotice, echoT0Bonus, echoView, echoUnlocked, ensureEchoShield, echoBeforeHit, echoOnCarrierHit, tryUnlockEcho, echoBetrayImmune, grantEchoResonance, ECHO_ID } from './relics.mjs';
 
 const schema = 'duo-rpg/table-v1';
 
@@ -950,7 +950,7 @@ export const GM_HELP =
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗 ／ ' +
   '事件 ／ 事件 blackout ／ 衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原 ／ ' +
-  '叛变 <名字> ／ 叛变 无 ／ 锚点 <名字> 撕开 ／ 转赠 锚点 <名字>';
+  '叛变 <名字> ／ 叛变 无 ／ 拒绝 <名字> ／ 锚点 <名字> 撕开 ／ 转赠 锚点 <名字>';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 export function askRulesNow(settings = gmSettings()) {
@@ -1269,6 +1269,7 @@ function applyGmNote(state, body) {
         if (!hostileSeats(state).length) return ok('本来就没人转向对立。');
         const names = hostileSeats(state).map(i => seatLabel(state, i)).join('、');
         state.betrayedSeats = [];
+        grantEchoResonance(state);
         return ok(names + ' 不再是对立的——回到了这一边。');
       }
       const seat = resolveSeat(state, word);
@@ -1279,6 +1280,13 @@ function applyGmNote(state, body) {
       state.betrayedSeats.push(seat);
       state.hadHandshakeOrBetrayal = true;
       return { notes: ['【反水】' + seatLabel(state, seat) + ' 转向了对立。'] };
+    }
+    case '拒绝': case '回绝': {
+      const seat = resolveSeat(state, rest[0] ?? '');
+      if (seat == null) throw Error('写法：拒绝 <名字>（那位当面回绝了磐石）');
+      if (state.echoResonance === true) return ok('回波共振已经在身上了。');
+      if (!grantEchoResonance(state)) return ok('这局没带「回波护主」，回绝了也没有回波共振。');
+      return { notes: ['【回波共振】' + seatLabel(state, seat) + ' 自己回绝了磐石的控制'] };
     }
     case '锚点': {
       const player = findPlayer(state, rest[0]);
@@ -1790,6 +1798,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
       if (r.success) {
         state.betrayedSeats = hostileSeats(state).filter(i => !hostile.includes(i));
         log.push('【喊醒】' + actor.name + ' ' + shown + '——' + names + ' 被拉回来了');
+        grantEchoResonance(state);
       } else {
         log.push('【喊不醒】' + actor.name + ' ' + shown + '，没能把 ' + names + ' 拉回来');
       }
@@ -1840,7 +1849,13 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
         const mateSeat = state.players.findIndex((p, seat) => seat !== mv.seat);
         const mate = state.players[mateSeat];
         if (!mate) { log.push('（这里没有别人可以打）'); continue; }
-        if (!isHostile(state, mv.seat) && !isHostile(state, mateSeat)) { log.push('（没有人转向对立，这一下收住了手）'); continue; }
+        if (!isHostile(state, mv.seat) && !isHostile(state, mateSeat)) {
+          if (actor.role !== 'whale') { log.push('（没有人转向对立，这一下收住了手）'); continue; }
+          if (echoBetrayImmune(state)) { log.push('【回波共振】' + actor.name + ' 刚要动手，那点低语被压了回去——没能转向'); continue; }
+          state.betrayedSeats = [...hostileSeats(state), mv.seat];
+          state.hadHandshakeOrBetrayal = true;
+          log.push('【反水】' + actor.name + ' 自己转向了对立。');
+        }
         if (mate.combatFlags?.downed) { log.push('（' + mate.name + ' 已经倒地了）'); continue; }
         const weapon = weaponOf(state, actor);
         const atkMod = mod(actor.stats[weapon.stat] ?? 10);
@@ -1993,6 +2008,9 @@ function combatOnlyActions(state, player) {
   const hostile = hostileSeats(state);
   if (mate && hostile.length && !isDown(mate)) {
     list.push({ id: 'combat-attack-mate', label: '对' + mate.name + '动手（HP ' + mate.hp + '/' + mate.maxHp + '）' });
+  }
+  if (mate && !hostile.length && player.role === 'whale' && !isDown(mate) && !isDown(player) && !echoBetrayImmune(state)) {
+    list.push({ id: 'combat-attack-mate', label: '对' + mate.name + '动手（转向对立）' });
   }
   if (mate && !isDown(mate) && !hostile.length) {
     list.push({ id: 'combat-feint', label: '佯攻，给同伴造一次优势' });
