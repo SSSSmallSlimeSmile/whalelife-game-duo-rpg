@@ -2009,6 +2009,11 @@ function statusLine(view) {
     chip.append(el('span', 'wd-chip-meta', `HP ${player.hp}/${player.maxHp} · ${player.roomName ?? '?'}` + (player.combatFlags?.downed ? ' · 倒地' : '')));
     bar.append(chip);
   }
+  const relic = view.board?.relic;
+  if (relic) {
+    bar.append(el('span', 'wd-relic-chip' + (relic.suspended ? ' is-off' : ''),
+      '遗物 ' + (relic.suspended ? '挂起' : 'T' + (relic.tier ?? 0) + ' ' + (relic.tierName ?? ''))));
+  }
   const fighting = view.board?.combat;
   if (fighting?.mobs?.length) {
     const box = el('span', 'wd-status-combat');
@@ -2038,6 +2043,23 @@ function statRow(player) {
     row.append(cell);
   }
   return row;
+}
+
+function relicBlock(view) {
+  const relic = view.board?.relic;
+  if (!relic) return null;
+  const sec = el('section', 'wd-jr-sec wd-relic-sec');
+  sec.append(el('div', 'wd-sheet-tag', '遗物 · ' + (relic.name ?? '遗物')));
+  sec.append(el('div', 'wd-jr-line wd-relic-line',
+    (relic.suspended ? '已挂起（有人站到了对立面）' : 'T' + (relic.tier ?? 0) + ' · ' + (relic.tierName ?? ''))
+    + '　携带：' + (relic.carrier || '—') + '　护着：' + (relic.protected || '—')));
+  const crisis = Number(relic.crisis);
+  if (Number.isFinite(crisis)) {
+    sec.append(el('div', 'wd-jr-line wd-relic-crisis', '危急度 ' + Math.round(crisis * 100) + '%'
+      + (relic.shieldGranted ? '　护盾已挂上' : '')
+      + (relic.markedTargetUid ? '　破绽已标记' : '')));
+  }
+  return sec;
 }
 
 function journalStatus(view) {
@@ -2079,6 +2101,8 @@ function journalStatus(view) {
     sec.append(card);
     body.append(sec);
   }
+  const relicBox = relicBlock(view);
+  if (relicBox) body.append(relicBox);
   if (!(view.players ?? []).length) body.append(el('p', 'wd-jr-text', '还没读到人。'));
   return body;
 }
@@ -2116,6 +2140,8 @@ function journalPack(view) {
     sec.append(el('div', 'wd-jr-line', '钱袋：' + (player.gold ?? 0) + ' 金'));
     body.append(sec);
   }
+  const relicBox = relicBlock(view);
+  if (relicBox) body.append(relicBox);
   if (!(view.players ?? []).length) body.append(el('p', 'wd-jr-text', '还没读到人。'));
   return body;
 }

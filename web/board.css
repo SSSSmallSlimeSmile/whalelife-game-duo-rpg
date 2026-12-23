@@ -1958,3 +1958,31 @@ body:has(:is(#table,#lobby):not([hidden]) .wd-lobby) .wd-settings-link { display
 /* 剧本类型小标：跟在卡片标题身后 */
 .wd-genre { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid #c9b98d; background:#f7f0dd; color:#7a6326; font-size:12px; font-weight:400; vertical-align:middle; letter-spacing:.5px }
 .wd-len { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; border:1px solid #a9b79a; background:#eef3e8; color:#4d6a3c; font-size:12px; font-weight:400; vertical-align:middle; letter-spacing:.5px }
+
+/* ---- 遗物：状态页/背包页那一块 + 顶部小标 ---- */
+.wd-relic-sec {
+  border-top: 1px dashed var(--line, #c9d0bd);
+  padding-top: 8px;
+}
+.wd-relic-line {
+  font-size: 0.82rem;
+  color: #6b5a2c;
+}
+.wd-relic-crisis {
+  font-size: 0.76rem;
+  color: var(--muted, #566964);
+}
+.wd-relic-chip {
+  font-size: 0.74rem;
+  padding: 1px 7px;
+  border: 1px solid #c8a559;
+  border-radius: 999px;
+  color: #7a6327;
+  background: #fbf6e8;
+  white-space: nowrap;
+}
+.wd-relic-chip.is-off {
+  border-color: #b9b9b9;
+  color: #8a8a8a;
+  background: #f3f3f0;
+}
