@@ -770,6 +770,7 @@ export function parseGm(text) {
       memory: [],
       recap: '',
       rolls: [], growth: [], hp: [], items: [], titles: [], status: [], flags: {},
+      newRooms: [], links: [], doors: [], layout: [], quests: [],
       end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, skipEvent: null, npcs: [], outfits: [],
       parsed: false,
       parseError: error.message,

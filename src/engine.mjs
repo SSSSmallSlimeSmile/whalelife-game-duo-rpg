@@ -282,9 +282,12 @@ function fillTokens(value, state) {
   const human = state?.players?.[0]?.name ?? '同伴';
   const whale = state?.players?.[1]?.name ?? '同伴';
   const resolve = (kind, key) => {
-    if (kind === 'human') return human;
-    if (kind === 'whale') return whale;
-    if (kind === 'player') return key === '1' ? whale : human;
+    if (kind === 'human' && !key) return human;
+    if (kind === 'whale' && !key) return whale;
+    if (kind === 'player') {
+      if (!key || key === '0') return human;
+      return key === '1' ? whale : null;
+    }
     if (kind === 'npc') {
       // 先按 id 精确找；找不到再做唯一前缀匹配（世界包里 {npc:warden} 对 warden_lin 这种）
       const exact = npcs?.[key];
@@ -304,7 +307,7 @@ function fillTokens(value, state) {
   };
   return text.replace(/\{\s*(human|whale|player|npc|room|spot)\s*:?\s*([a-zA-Z0-9_\-]*)\s*\}/g, (all, kind, key) => {
     const hit = resolve(String(kind).toLowerCase(), String(key).toLowerCase());
-    return hit ?? all;
+    return typeof hit === 'string' && hit.trim() ? hit : all;
   });
 }
 
@@ -346,7 +349,7 @@ export function worldOf(state = {}) {
     if (state.players) console.warn('旧档缺少 worldId，回落到默认世界 ' + state.worldId);
   }
   state.worldArt ??= snapshotWorldArt(defaultWorld.worldArt);
-  if (state.phase === 'table') ensureEnvEvents(state);
+  if (state.phase === 'table' || (state.phase == null && state.players)) ensureEnvEvents(state);
   return {
     worldId: state.worldId, worldArt: state.worldArt, npcs: npcsOf(state),
     outfits: state.outfits ?? null, scenarioAttire: state.scenarioSnapshot?.attire ?? null,
@@ -490,7 +493,7 @@ function spotsHere(state, room, roomId) {
     y: typeof spot.y === 'number' ? spot.y : null,
     who: [
       ...players.filter(p => p.room === roomId && p.spot === spot.id).map(p => p.name),
-      ...people.filter(n => n.spot === spot.id).map(n => n.name),
+      ...people.filter(n => n.spot === spot.id).map(n => fillTokens(n.name, state)),
     ],
   }));
 }
@@ -982,9 +985,10 @@ function applyGmNote(state, body) {
         return ok('可用的环境事件：' + list.join('、'));
       }
       const event = state.worldEvents.find(e => e.id === word) ?? state.worldEvents.find(e => e.title === word);
-      if (!event) throw Error('没有这个环境事件：' + word);
+      if (!event) return ok('没有这个环境事件：' + word);
+      if (state.envEvent) return ok('环境事件「' + state.envEvent.title + '」还没结算，本轮不能再放。');
+      // 点名可以重用旧事件，和自动抽取一样，等裁判接受后再记为已用。
       placeEnvEvent(state, event);
-      markEnvEventUsed(state, event.id, state.round);
       return ok('环境事件「' + event.title + '」已落下。');
     }
     case '道具': case '给': {
@@ -1766,15 +1770,16 @@ export function legalActions(state) {
     { id: 'listen', label: '安静下来听' },
   ];
   for (const [dir, to] of Object.entries(room.exits)) {
-    list.push({ id: 'move-' + dir, label: `往${dirLabels[dir] ?? dir}走去${table[to]?.name ?? to}` });
+    list.push({ id: 'move-' + dir, label: `往${dirLabels[dir] ?? dir}走去${fillTokens(table[to]?.name ?? to, state)}` });
   }
   for (const [dir, door] of Object.entries(room.doors ?? {})) {
     list.push({ id: 'door-' + dir, label: `推一推往${dirLabels[dir] ?? dir}的${door?.label ?? '门'}` });
   }
   for (const [id, npc] of Object.entries(npcsOf(state))) {
     if (npc.room === player.room) {
-      list.push({ id: 'talk-' + id, label: `跟${npc.name}搭话` });
-      list.push({ id: 'act-npc-' + id, label: `对${npc.name}动手` });
+      const name = fillTokens(npc.name, state);
+      list.push({ id: 'talk-' + id, label: `跟${name}搭话` });
+      list.push({ id: 'act-npc-' + id, label: `对${name}动手` });
     }
   }
   state.players.forEach((mate, seat) => {
@@ -1886,10 +1891,11 @@ function scenarioFor(state) {
   return state.scenarioSnapshot ?? scenarioOf(state.scenario);
 }
 
-function scenarioBrief(sc, tone) {
+function scenarioBrief(sc, tone, state) {
   // 保留剧本原文里的线索。NPC 名册仍由当轮房间决定。
-  return ['【剧本】' + sc.title, sc.hook, sc.id.startsWith('custom_') && sc.rewards?.length && '奖励：' + sc.rewards.join('、'), sc.details && '内情（不要直接揭露）：' + sc.details,
+  const brief = ['【剧本】' + sc.title, sc.hook, sc.id.startsWith('custom_') && sc.rewards?.length && '奖励：' + sc.rewards.join('、'), sc.details && '内情（不要直接揭露）：' + sc.details,
     tone && TONE_LINES[tone], sc.id === 'unlimited' && '本局漫游，不设任务，不判成败。'].filter(Boolean).join('\n');
+  return fillTokens(brief, state);
 }
 
 function freezePrefix(state, sc) {
@@ -1907,7 +1913,7 @@ function freezePrefix(state, sc) {
     const stats = Object.entries(p.stats).map(([key, n]) => key + n).join('/');
     return [p.name, stats, card?.look, clothes].filter(Boolean).join('，');
   });
-  state.gmPrefix = [system.text, scenarioBrief(sc, state.tone), '【开场人物】', ...cast].join('\n');
+  state.gmPrefix = [system.text, scenarioBrief(sc, state.tone, state), '【开场人物】', ...cast].join('\n');
   state.gmDetail = system.detail;
   // 旧版 user 消息在动作后拼了整份状态。首次接续只剥去系统生成的后缀。
   for (const msg of state.gmHistory ?? []) {
@@ -1976,7 +1982,7 @@ function recordMemories(state, gm, log, flagTexts) {
   // 问裁判也能落线索。自动记的伏笔不占本轮两条手写记忆的额度。
   let remaining = Math.max(0, 2 - state.memories.filter(m => m.round === state.round && m.kind !== '伏笔').length);
   for (const text of flagTexts) {
-    if (seen.has(text)) continue;
+    if (seen.has(text) || older.includes('；' + text + '；')) continue;
     seen.add(text);
     state.memories.push({ round: state.round, kind: '伏笔', text, by: gm.recap || '' });
   }
@@ -2159,7 +2165,8 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
 
 // 旧档保留原有顺序、进度和备注，只补本剧本的证据词。
 function questList(state, sc) {
-  const source = sc.quests ?? (sc.goals ?? []).map((title, i) => ({ id: 'q' + (i + 1), title }));
+  const goals = Array.isArray(sc.goals) ? sc.goals : typeof sc.goals === 'string' && sc.goals.trim() ? [sc.goals] : [];
+  const source = sc.quests ?? goals.map((title, i) => ({ id: 'q' + (i + 1), title }));
   const saved = Array.isArray(state.quests) && state.quests.length ? state.quests : source;
   return saved.map(q => {
     // 证据词以剧本当前那份为准：改过词表之后，老局也立刻用上新的。
@@ -2265,6 +2272,7 @@ function teamSummary(state, highlight = '') {
 }
 
 async function finishGame(state, events, gm = {}) {
+  settleEnvEvent(state, gm.skipEvent, state.round);
   state.finished = true;
   state.combat = null;
   for (const p of state.players) {
@@ -2450,7 +2458,6 @@ export async function act(previous, actionId, payload) {
       state.artPrompt = gm.draw?.trim() || fallbackArtPrompt(state);
       state.ending = gm.ending || '这一局到此收手。';
       state.message = gm.recap || '这一局收尾了。';
-      settleEnvEvent(state, gm.skipEvent, state.round);
       await finishGame(state, events, gm);
       state.log = [...(state.log ?? []), { round: state.round, acts, narrative: state.narrative, npcLines: state.npcLines ?? [] }].slice(-20);
       await writeTurnLog(state, acts, state.narrative, ['收局：照剧本判定'], state.lastUsage);
@@ -2471,7 +2478,7 @@ export async function act(previous, actionId, payload) {
     player.room = to;
     // 换屋之后上一间屋的那块不算数了：落到新屋的入口块，没有就空着。
     player.spot = entrySpot(state, to);
-    events.push(`${player.name}走到了${roomsOf(state)[to].name}`);
+    events.push(`${player.name}走到了${fillTokens(roomsOf(state)[to].name, state)}`);
   }
 
   if (normalized === 'assist') {
@@ -2486,7 +2493,7 @@ export async function act(previous, actionId, payload) {
       ? npcsOf(state)[rawId.slice('act-npc-'.length)]
       : state.players[Number(rawId.slice('act-player-'.length))];
     if (!target) throw Error('这里没有那个人。');
-    events.push(`${player.name}动起手来，冲着${target.name}`);
+    events.push(`${player.name}动起手来，冲着${rawId.startsWith('act-npc-') ? fillTokens(target.name, state) : target.name}`);
     events.push('（动手要过裁判判定，成败和后果由这一轮结算说了算）');
   }
 
@@ -2585,6 +2592,7 @@ export function view(state) {
   const sc = scenarioFor(state);
   const player = state.players[state.current];
   const row = roomsOf(state);
+  const fillText = value => typeof value === 'string' ? fillTokens(value, state) : value;
   const quests = questList(state, sc);
   const room = row[player.room];
   const players = state.players.map((p, seat) => ({
@@ -2594,7 +2602,7 @@ export function view(state) {
     hp: p.hp,
     maxHp: p.maxHp,
     room: p.room,
-    roomName: row[p.room]?.name ?? p.room,
+    roomName: fillTokens(row[p.room]?.name ?? p.room, state),
     stats: playerStats(p),
     inventory: [...p.inventory],
     titles: [...(p.titles ?? [])],
@@ -2611,14 +2619,14 @@ export function view(state) {
         title: fillTokens(sc.title, state),
         hook: fillTokens(sc.hook, state),
         preface: fillTokens(sc.preface ?? '', state),
-        goals: Array.isArray(sc.goals) ? sc.goals.map(g => fillTokens(g, state)) : fillTokens(sc.goals, state),
+        goals: Array.isArray(sc.goals) ? sc.goals.map(fillText) : fillText(sc.goals),
         unlimited: sc.id === 'unlimited',
       },
       quests: quests.map(q => ({
         ...q,
         title: fillTokens(q.title ?? '', state),
         note: fillTokens(q.note ?? '', state),
-        candidates: Array.isArray(q.candidates) ? q.candidates.map(c => fillTokens(c, state)) : q.candidates,
+        candidates: Array.isArray(q.candidates) ? q.candidates.map(fillText) : q.candidates,
       })),
       questsAllClosed: quests.length > 0 && quests.every(q => ['done', 'failed'].includes(q.state)),
       readyToEnd: state.readyToEnd === true,
@@ -2636,7 +2644,7 @@ export function view(state) {
           dir,
           label: dirLabels[dir] ?? dir,
           to,
-          toName: row[to]?.name ?? to,
+          toName: fillTokens(row[to]?.name ?? to, state),
         })),
         doors: Object.entries(room.doors ?? {}).map(([dir, door]) => ({
           dir,
@@ -2661,10 +2669,10 @@ export function view(state) {
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
       artKey: bindArt(state).artKey,
-      worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) },
+      worldRooms: Object.entries(row).map(([id, r]) => ({ id, name: fillTokens(r.name, state), gm: Boolean(r.gm), exits: { ...(r.exits ?? {}) },
         pos: validRoomPos(r.pos) ? [r.pos[0], r.pos[1]] : null, z: Number.isInteger(r.z) ? r.z : 0,
         doors: Object.entries(r.doors ?? {}).map(([dir, d]) => ({ dir, name: d?.label ?? '门' })) })),
-      rooms: Object.entries(row).map(([id, r]) => ({ id, name: r.name, gm: Boolean(r.gm), spots: spotsHere(state, r, id) })),
+      rooms: Object.entries(row).map(([id, r]) => ({ id, name: fillTokens(r.name, state), gm: Boolean(r.gm), spots: spotsHere(state, r, id) })),
       gmNotes: [...(state.gmNotes ?? [])].filter(t => !String(t).startsWith('写法：')).slice(-8),
       eventCards: [...(state.eventCards ?? [])].slice(-8),
       asks: [...(state.asks ?? [])].slice(-6),
