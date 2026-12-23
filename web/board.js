@@ -4148,6 +4148,15 @@ function renderLobby(root, match, allowAbandon = false) {
     field('vectorRecall','向量召回',s.vectorRecall, null, more);
     field('tableHint','桌边提示',s.tableHint, null, more);
     field('carryLegacy','带纪念物',s.carryLegacy, null, more);
+    for (const relic of (data.relics ?? [])) {
+      const row = el('label','wd-switch');
+      const input = el('input'); input.type = 'checkbox'; input.checked = false; input.name = 'relic-' + relic.id;
+      row.title = relic.desc || '';
+      row.append(input, el('span','','带遗物 · ' + relic.name));
+      input.oninput = () => { dirty = true; };
+      controls.relic = input;
+      more.append(row);
+    }
   }
   function choose(id) {
     selected = id;
@@ -4257,7 +4266,7 @@ function renderLobby(root, match, allowAbandon = false) {
     if (!selected || starting || loading) return;
     const c = controls;
     const draft = { world:selectedWorld, startRoom:c.startRoom.value, tone:c.tone.value, vectorRecall:c.vectorRecall.checked,
-      tableHint:c.tableHint.checked, carryLegacy:c.carryLegacy.checked,
+      tableHint:c.tableHint.checked, carryLegacy:c.carryLegacy.checked, relic:Boolean(c.relic?.checked),
       humanName:c.humanName.value.trim(), whaleName:c.whaleName.value.trim(),
       clock:{phase:c.phase.value, weather:c.weather.value.trim()} };
     // 名字最多 12 个字，跟引擎那边同一条线。

@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { GM_HELP, act, artWorld, bot, configuredWorldId, lobbySettings, modelActions, modelView, newGame, readGameConfig, recordArt, view, worldOf } from './src/engine.mjs';
 import { validateScenario, saveScenario, deleteScenario } from './src/scenarios.mjs';
 import { deleteWorld, listWorlds, loadWorld } from './src/worlds.mjs';
+import { relicChoices } from './src/relics.mjs';
 import { exportWorld, importWorld, listWorldPacks, ZIP_LIMITS } from './src/worldpack.mjs';
 import { stage, cancelStage } from './src/stage.mjs';
 import { lobbyCards, lobbyCatalog } from './src/lobby.mjs';
@@ -369,7 +370,9 @@ export async function apply(ctx: any) {
     && (id === 'followScenario' || Object.hasOwn(rooms, id));
   post('lobby', async ({ world }) => {
     const raw = readGameConfig();
-    return catalog(world ?? configuredWorldId(raw), raw);
+    const picked = world ?? configuredWorldId(raw);
+    const data = catalog(picked, raw);
+    return { ...data, relics: await relicChoices(loadWorld(picked)) };
   });
   // GM 手记的写法清单：只读，不写存档、不进事件流，点一次不会再往手记历史里堆一条。
   post('gm/help', async () => ({ help: GM_HELP }));

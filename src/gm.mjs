@@ -482,7 +482,7 @@ export function buildTail({
   worldBlock, rooms = {}, npcs = {}, players = [], acts = [], flags = {}, assist, clock = {}, gmChanges = [], round,
   memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [], outfits = null,
   askRules = '', sideRules: ruleKeys = [], combat = null, creatures = {},
-  doorHint = false, doorRoom = '', envEvent = null, betrayedSeats = [],
+  doorHint = false, doorRoom = '', envEvent = null, betrayedSeats = [], relicInfo = null,
 }) {
   const actions = acts.map(a => a.label).join('；');
   const hostile = (betrayedSeats ?? []).map(i => players[i]?.name).filter(Boolean);
@@ -507,6 +507,7 @@ export function buildTail({
     doorHint && '【可以造门】这间屋四通只剩一条路（房间 ' + (doorRoom || '') + '）。这一轮的场面里若该出现一扇新门（墙后有响、摸到一扇矮门、地下露出活板门），可以在 doors 里报：[{"room":"' + (doorRoom || '') + '","dir":"west","label":"一扇小木门"}]（dir 用 north/south/east/west/up/down）。每轮最多一扇，只能写玩家此刻所在的屋，同一层没探明的门最多 6 扇。没挂上就没有，不必硬塞。',
     combat && (combat.mobs ?? []).some(m => m.hp > 0) && '【战斗】存活怪物：' + combat.mobs.filter(m => m.hp > 0).map(m => m.uid + '·' + m.name + '（HP ' + m.hp + '/' + m.maxHp + '，AC ' + m.ac + '）').join('；')
       + '。你在 combat.enemyActions 里给每只活怪指定这一轮打谁：{mobUid,target,actionDesc}，target 填玩家名字。想加新怪就在 combat.spawnMobs 里写模板 id（可用：' + Object.keys(creatures ?? {}).join('、') + '）。命中、伤害、扣血由引擎算，别写 hp、也别在 scene 里报剩余血量。',
+    relicInfo && '【遗物】' + relicInfo.name + (relicInfo.suspended ? '（已挂起：场上在对立）' : ' 在生效：T' + relicInfo.tier + ' ' + relicInfo.tierName + '，护佑 ' + relicInfo.protected + '）。护盾、加成、伤害都归引擎算，别在 scene 里报数值；写它「发亮/发烫/护住谁」就行。'),
     hostile.length > 0 && '【对立】' + hostile.join('、') + ' 已转向对立（betrayedSeats）。场上的人可以对他交 combat-attack-mate 动手；也可以用 combat-appeal 喊醒他（d20＋魅 对 DC 12，一场一次，成没成看【系统记录】）。还没转向的那位若被招揽，只落一张招揽卡、不改状态。',
     flagLine(flags, actions),
     finish && !unlimited && ends?.length && '【结局条件】' + JSON.stringify(ends) + '。根据实情判断最符合的 condition，endTone 填对应的 tone。按 vibe 的语气写新的 ending，不照抄提示，不按词匹配。',

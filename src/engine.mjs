@@ -17,6 +17,7 @@ import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, composeNar
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
+import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, echoFleeBonus, echoAppeal, echoAppealAdvantage, echoBlockStatus, echoSilenceAcBonus, echoSilenceFirstHit, echoApplyAnchorBoost, echoTick, echoT0Bonus, echoView, echoUnlocked, ensureEchoShield, echoBeforeHit, echoOnCarrierHit, tryUnlockEcho, ECHO_ID } from './relics.mjs';
 
 const schema = 'duo-rpg/table-v1';
 
@@ -1275,6 +1276,7 @@ function applyGmNote(state, body) {
       state.betrayedSeats ??= [];
       if (state.betrayedSeats.includes(seat)) return ok(seatLabel(state, seat) + ' 已经在对立面了。');
       state.betrayedSeats.push(seat);
+      state.hadHandshakeOrBetrayal = true;
       return { notes: ['【反水】' + seatLabel(state, seat) + ' 转向了对立。'] };
     }
     case '锚点': {
@@ -1376,6 +1378,8 @@ function useAnchor(state, player, seat, log) {
   if (inCombat) {
     state.combat.silence ??= {};
     state.combat.silence[seat] = { untilRound: (state.round ?? 0) + 2, anchor };
+    echoApplyAnchorBoost(state, seat, log);
+    ensureEchoShield(state, log);
   } else {
     state.silence = { seat, untilRound: (state.round ?? 0) + 1, anchor };
   }
@@ -1394,6 +1398,7 @@ function copyForAction(previous) {
   state.nextMobSeq ??= 1;
   state.betrayedSeats ??= [];
   for (const p of state.players) {
+    p.shield ??= 0;
     p.titles ??= [];
     p.combatFlags = { defending: false, guarding: null, exposed: false, ...p.combatFlags, downed: isDown(p) };
     const stats = playerStats(p);
@@ -1599,6 +1604,7 @@ function startTable(lobby, game, picked, pack, draft) {
     creatures: structuredClone(pack.creatures ?? {}),
     combat: null,
     betrayedSeats: [],
+    hadHandshakeOrBetrayal: false,
     nextMobSeq: 1,
     pending: [],
     narrative: '',
@@ -1623,6 +1629,11 @@ function startTable(lobby, game, picked, pack, draft) {
     }
   }
   if ((seating?.carryLegacy ?? game.carryLegacy) === true) carryLegacy(state);
+  // 跨局遗物：门厅勾了、世界包里有、而且真的解锁过，才深拷贝进这一局的状态。
+  if (draft?.relic === true && pack.relics?.[ECHO_ID] && players.length === 2 && echoUnlocked(pack.id)) {
+    state.relics = { [ECHO_ID]: structuredClone(pack.relics[ECHO_ID]) };
+  }
+  for (const p of players) p.shield = 0;
   freezePrefix(state, picked);
   // 起始房间不是酒馆时，开场那句就别再写酒馆：用这间屋自己的样子起头。
   const scStart = picked.startingRoom || startingRoom;
@@ -1717,6 +1728,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     p.combatFlags.escaped = false;
   }
   state.combat.appealUsed ??= {};
+  ensureEchoShield(state, log);
 
   const mod = score => statModifier(score);
   const advActors = new Set();
@@ -1745,10 +1757,13 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
       if (!hostile.length) { log.push('（没有谁需要喊醒）'); continue; }
       if (flags.downed) { log.push('（' + actor.name + ' 倒在地上，喊不出声）'); continue; }
       state.combat.appealUsed ??= {};
-      if (state.combat.appealUsed[mv.seat]) { log.push('（' + actor.name + ' 这一场已经喊过一回了）'); continue; }
-      state.combat.appealUsed[mv.seat] = true;
-      const m = mod(actor.stats.魅 ?? 10);
-      const r = rollDice('1d20', 12, m);
+      const usedRaw = state.combat.appealUsed[mv.seat];
+      const used = usedRaw === true ? 1 : Number(usedRaw) || 0;
+      const appealCfg = echoAppeal(state);
+      if (used >= appealCfg.limit) { log.push('（' + actor.name + ' 这一场已经喊过' + (appealCfg.limit > 1 ? appealCfg.limit + ' 回了' : '一回了') + '）'); continue; }
+      state.combat.appealUsed[mv.seat] = used + 1;
+      const m = mod(actor.stats.魅 ?? 10) + appealCfg.bonus;
+      const r = rollDice(echoAppealAdvantage(state, mv.seat) ? '2d20kh1' : '1d20', 12, m);
       if (!r) continue;
       const names = hostile.map(i => seatLabel(state, i)).join('、');
       const shown = '掷 ' + r.kept.join('/') + (m >= 0 ? '+' : '') + m + ' = ' + r.total + ' vs 12';
@@ -1782,18 +1797,19 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     if (mv.intent === 'rescue') {
       const mate = state.players.find((p, seat) => seat !== mv.seat);
       if (!mate?.combatFlags?.downed) { log.push('（没有人倒地，不用救）'); continue; }
+      const rescueCfg = echoRescue(state, mv.seat);
       const m = mod(actor.stats.力 ?? 10);
-      const r = rollDice('1d20', 10, m);
+      const r = rollDice(rescueCfg.advantage ? '2d20kh1' : '1d20', 10, m);
       if (r?.success) {
         mate.combatFlags.downed = false;
-        const heal = rollDice('1d4')?.total ?? 1;
+        const heal = (rollDice('1d4')?.total ?? 1) + rescueCfg.healBonus;
         mate.hp = Math.min(mate.maxHp, mate.hp + heal);
         log.push('【救起】' + actor.name + ' 把 ' + mate.name + ' 拉了起来（掷 ' + r.total + ' vs 10），' + mate.name + ' 回了 ' + heal + ' 点血（HP ' + mate.hp + '/' + mate.maxHp + '）');
       } else if (r) log.push('【扶不起来】' + actor.name + ' 掷 ' + r.total + ' vs 10，没能把 ' + mate?.name + ' 拉起来');
       continue;
     }
     if (mv.intent === 'flee') {
-      const m = mod(actor.stats.敏 ?? 10);
+      const m = mod(actor.stats.敏 ?? 10) + echoFleeBonus(state, mv.seat);
       const r = rollDice('1d20', 12, m);
       if (r?.success) { flags.escaped = true; log.push('【脱身】' + actor.name + ' 甩开了敌人（掷 ' + r.total + ' vs 12）'); }
       else if (r) { flags.exposed = true; log.push('【脱身失败】' + actor.name + ' 没甩开（掷 ' + r.total + ' vs 12），背对着敌人，破绽大露'); }
@@ -1831,22 +1847,26 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
       if (!mob) { log.push('【挥空】' + actor.name + ' 要打的那只已经不在了'); continue; }
       const weapon = weaponOf(state, actor);
       const atkMod = mod(actor.stats[weapon.stat] ?? 10);
+      const relicHit = echoAttackBonus(state, mv.seat) + echoConsumeLockOn(state, mv.seat, mob.uid);
       const list = attacked.get(mv.target) ?? [];
       const adv = advActors.has(actor.name) || (list.length >= 2 && list[list.length - 1] === mv.seat);
       const roll = rollDice(adv ? '2d20kh1' : '1d20');
       const raw = roll.kept[0];
-      const total = raw + atkMod;
+      const total = raw + atkMod + relicHit;
       const crit = raw === 20;
       const hit = raw !== 1 && (crit || total >= mob.ac);
-      if (!hit) { log.push('【未命中】' + actor.name + ' 用' + (weapon.name || '徒手') + '打 ' + mob.name + '：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + mob.ac); continue; }
+      const modText = (atkMod >= 0 ? '+' : '') + atkMod + (relicHit ? '+' + relicHit : '');
+      if (!hit) { log.push('【未命中】' + actor.name + ' 用' + (weapon.name || '徒手') + '打 ' + mob.name + '：掷 ' + roll.rolls.join('/') + modText + ' = ' + total + ' vs AC ' + mob.ac); continue; }
       let dmg = rollDice(weapon.damage)?.total ?? 0;
       if (crit) dmg += rollDice(weapon.damage)?.total ?? 0;
       dmg = Math.max(1, dmg + atkMod);
+      dmg += echoOnCarrierHit(state, mv.seat, mob, n => rollDice(n)?.total ?? 0, log);
+      dmg += echoSilenceFirstHit(state, mv.seat, n => rollDice(n)?.total ?? 0, log);
       mob.hp = Math.max(0, mob.hp - dmg);
       const row = dmgDone.get(mv.seat) ?? {};
       row[mob.uid] = (row[mob.uid] ?? 0) + dmg;
       dmgDone.set(mv.seat, row);
-      log.push('【' + (crit ? '暴击' : '命中') + '】' + actor.name + ' 用' + (weapon.name || '徒手') + '打中 ' + mob.name + '：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + mob.ac + (adv ? '（优势）' : '') + '，伤 ' + dmg + '（' + mob.name + ' 剩 ' + mob.hp + '/' + mob.maxHp + '）');
+      log.push('【' + (crit ? '暴击' : '命中') + '】' + actor.name + ' 用' + (weapon.name || '徒手') + '打中 ' + mob.name + '：掷 ' + roll.rolls.join('/') + modText + ' = ' + total + ' vs AC ' + mob.ac + (adv ? '（优势）' : '') + '，伤 ' + dmg + '（' + mob.name + ' 剩 ' + mob.hp + '/' + mob.maxHp + '）');
     }
   }
 
@@ -1866,8 +1886,8 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     }
   }
   state.combat.mobs = survivors;
-  if (!survivors.length) { state.combat = null; log.push('【战斗结束】这一场的威胁清掉了'); return log; }
-  if (state.players.every(p => p.combatFlags?.escaped)) { state.combat = null; log.push('【脱离战斗】两个人都甩开了，这一战到此为止'); return log; }
+  if (!survivors.length) { state.combat = null; for (const p of state.players) p.shield = 0; log.push('【战斗结束】这一场的威胁清掉了'); return log; }
+  if (state.players.every(p => p.combatFlags?.escaped)) { state.combat = null; for (const p of state.players) p.shield = 0; log.push('【脱离战斗】两个人都甩开了，这一战到此为止'); return log; }
   const escapedOnes = state.players.filter(p => p.combatFlags?.escaped);
   if (escapedOnes.length && escapedOnes.length < state.players.length) {
     const left = state.players.filter(p => !p.combatFlags?.escaped).map(p => p.name).join('、');
@@ -1879,15 +1899,31 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
   for (const mob of survivors) {
     const tpl = state.creatures?.[mob.templateId] ?? {};
     const attack = tpl.attack ?? {};
+    if ((Number(mob.skipAttackTurns) || 0) > 0) {
+      mob.skipAttackTurns = (Number(mob.skipAttackTurns) || 0) - 1;
+      log.push('【核心短路】' + mob.name + ' 还在过载里打转，这一轮没能攻上来');
+      continue;
+    }
     const target0 = pickEnemyTarget(state, mob, byUid.get(mob.uid)?.target, dmgDone);
     if (!target0) continue;
     let target = target0;
     let acBonus = 0;
+    let guardDR = 0;
     const guardian = state.players.find(p => p !== target && p.combatFlags?.guarding === target.name && !p.combatFlags?.downed);
-    if (guardian) { log.push('【援护】' + guardian.name + ' 挺身挡下 ' + mob.name + ' 这一下'); target = guardian; acBonus = 2; }
-    const ac = 10 + mod(target.stats.敏 ?? 10) + acBonus;
-    const mode = target.combatFlags?.defending ? '2d20kl1' : target.combatFlags?.exposed ? '2d20kh1' : '1d20';
+    if (guardian) {
+      log.push('【援护】' + guardian.name + ' 挺身挡下 ' + mob.name + ' 这一下');
+      target = guardian;
+      const gl = echoGuard(state);
+      acBonus = gl.ac; guardDR = gl.dr;
+    }
+    const targetSeat = state.players.indexOf(target);
+    const imbalanced = (Number(mob.imbalancedRounds) || 0) > 0;
+    const ac = 10 + mod(target.stats.敏 ?? 10) + acBonus + echoSilenceAcBonus(state, targetSeat);
+    const mode = imbalanced
+      ? (target.combatFlags?.exposed ? '1d20' : '2d20kl1')
+      : target.combatFlags?.defending ? '2d20kl1' : target.combatFlags?.exposed ? '2d20kh1' : '1d20';
     const roll = rollDice(mode);
+    if (imbalanced) mob.imbalancedRounds = (Number(mob.imbalancedRounds) || 0) - 1;
     const raw = roll.kept[0];
     const bonus = Number(attack.bonus ?? 0);
     const total = raw + bonus;
@@ -1897,6 +1933,10 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     const dmgNotation = attack.damage ?? '1d4';
     let dmg = rollDice(dmgNotation)?.total ?? 1;
     if (crit) dmg += rollDice(dmgNotation)?.total ?? 1;
+    if (guardDR) { dmg = Math.max(1, dmg - guardDR); log.push('【回波护主·减伤】' + target.name + ' 这一下被挡掉 ' + guardDR + ' 点'); }
+    const hitRes = echoBeforeHit(state, targetSeat, dmg, log);
+    dmg = hitRes.dmg;
+    if (hitRes.attackerImbalanced) mob.imbalancedRounds = Math.max(Number(mob.imbalancedRounds) || 0, 1);
     target.hp = Math.max(0, target.hp - dmg);
     log.push('【受击】' + mob.name + ' 的' + (attack.label ?? '攻击') + (crit ? '（暴击）' : '') + '命中 ' + target.name + '：伤 ' + dmg + '（HP ' + target.hp + '/' + target.maxHp + '）');
     if (target.hp === 0 && !target.combatFlags.downed) {
@@ -1910,6 +1950,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     const up = state.players.filter(p => !p.combatFlags?.downed).map(p => p.name).join('、');
     log.push('【对峙】' + down + ' 倒下了，' + up + ' 还站在对立面——没有散场');
   }
+  echoTick(state);
   return log;
 }
 
@@ -2151,7 +2192,7 @@ async function judgeTurn(state, acts, detail, finish = false, question = '') {
   const tail = buildTail({ ...state, rooms, npcs, acts, finish, ends: sc.ends, quests: questList(state, sc),
     sideRules: turnRuleKeys(state, roomId, rooms[roomId], acts),
     assist: finish || question ? null : state.assist, recalled, askRules: question ? askRulesNow() : '',
-    doorHint: !finish && !question && doorHintFor(rooms, roomId, acts), doorRoom: roomId });
+    doorHint: !finish && !question && doorHintFor(rooms, roomId, acts), doorRoom: roomId, relicInfo: echoView(state) });
   const turn = question ? '【玩家直接跟你说一句】\n' + acts[0].name + '：「' + question + '」' : buildUserTurn({ acts });
   const gm = await callGm(turn, { state, detail, tail });
   if (state.useSideRules) {
@@ -2241,7 +2282,9 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       if (notation != null) log.push('裁判自写了加值，已按属性重算');
       notation = '1d20' + (mod > 0 ? '+' + mod : mod < 0 ? mod : '');
     }
-    const bonus = assist?.target === who ? 2 : 0;
+    const assistBonus = assist?.target === who ? 2 : 0;
+    const echoBonus = player ? echoT0Bonus(state, state.players.indexOf(player), entry?.stat) : 0;
+    const bonus = assistBonus + echoBonus;
     const result = rollDice(notation, entry?.dc, bonus);
     if (!result) {
       log.push(`（骰子写法看不懂：${entry?.notation ?? '空'}）`);
@@ -2260,7 +2303,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       if (result.success) row.success++;
       verdict = `（难度 ${result.dc}，${result.success ? '成功' : '失败'}）`;
     }
-    log.push(`${who} 掷 ${result.notation} → ${result.rolls.join('+')}${result.modifier ? (result.modifier > 0 ? '+' + result.modifier : result.modifier) : ''}${bonus ? ' +2（协助）' : ''} = ${result.total}${verdict}`);
+    log.push(`${who} 掷 ${result.notation} → ${result.rolls.join('+')}${result.modifier ? (result.modifier > 0 ? '+' + result.modifier : result.modifier) : ''}${assistBonus ? ' +2（协助）' : ''}${echoBonus ? ' +2（同频预警）' : ''} = ${result.total}${verdict}`);
   }
   for (const entry of gm.hp ?? []) {
     const player = state.players.find(p => p.name === entry?.actor);
@@ -2306,6 +2349,8 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       if (blocker && isInterferenceStatus(state, blocker, { name, note })) {
         takeFromInventory(player, blocker);
         log.push('【锚点】' + player.name + ' 的' + blocker + '替他挡了一下「' + name + '」——贴片用掉了');
+      } else if (kind === 'debuff' && echoBlockStatus(state, state.players.indexOf(player), name, note, log)) {
+        // 离线静默 / 遗物干扰分担 挡下了，这条减益不挂。
       } else {
         player.status = player.status.filter(item => item.name !== name);
         player.status.push({ name, kind, note, until });
@@ -2338,6 +2383,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       state.betrayedSeats ??= [];
       if (!state.betrayedSeats.includes(seat)) {
         state.betrayedSeats.push(seat);
+        state.hadHandshakeOrBetrayal = true;
         const reason = String(gm.betray.reason ?? '').trim().slice(0, 60);
         log.push('【反水】' + seatLabel(state, seat) + ' 转向了对立' + (reason ? '（' + reason + '）' : ''));
       }
@@ -2351,6 +2397,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       const target = state.players[seat];
       const body = [offer && ('条件：' + offer), words].filter(Boolean).join('\n');
       state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq ?? 0, title: '招揽', text: '【' + seatLabel(state, seat) + '】' + body }];
+      state.hadHandshakeOrBetrayal = true;
       log.push('【招揽】' + seatLabel(state, seat) + ' 收到一条通告' + (offer ? '：' + offer.slice(0, 40) : ''));
       const anchor = target ? anchorInInventory(state, target) : null;
       if (anchor) {
@@ -2505,7 +2552,14 @@ async function finishGame(state, events, gm = {}) {
   const tone = String(gm.endTone ?? '').trim();
   state.endTone = tone === '背叛' || sc.ends?.some(e => e.tone === tone) ? tone : '';
   state.summary = teamSummary(state, gm.highlight);
+  for (const p of state.players) p.shield = 0;
   await saveLegacy(state, gm, events);
+  const relicUnlock = await tryUnlockEcho(state);
+  if (relicUnlock.unlocked) {
+    events.push(relicUnlock.newlyUnlocked
+      ? '【遗物】「回波护主」的校验纹亮了一瞬——这块残片认下了你们，下次在深环智造园可以带上它。'
+      : '【遗物】「回波护主」的校验纹又亮了一瞬。');
+  }
 }
 
 async function writeTurnLog(state, acts, narrative, log, usage = null) {
@@ -2822,6 +2876,7 @@ export function view(state) {
     name: p.name,
     hp: p.hp,
     maxHp: p.maxHp,
+    shield: Number(p.shield) || 0,
     room: p.room,
     roomName: fillTokens(row[p.room]?.name ?? p.room, state),
     stats: playerStats(p),
@@ -2888,6 +2943,7 @@ export function view(state) {
         ? { mobs: state.combat.mobs.filter(m => m.hp > 0).map(m => ({ uid: m.uid, name: m.name, hp: m.hp, maxHp: m.maxHp, ac: m.ac })) }
         : null,
       betrayedSeats: [...hostileSeats(state)],
+      relic: echoView(state),
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
       artKey: bindArt(state).artKey,
