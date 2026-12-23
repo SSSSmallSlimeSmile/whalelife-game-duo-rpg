@@ -746,6 +746,7 @@ export function parseGm(text) {
       }
     }
     if (!fixed) fixed = stripStrayObjects(t);
+    if (!fixed) fixed = repairQuoteClose(t);
     if (fixed) t = fixed;
   }
   try {
@@ -956,5 +957,18 @@ function stripStrayObjects(src) {
       if (o && typeof o.scene === 'string') return cand;
     } catch { /* 换下一个逗号继续试 */ }
   }
+  return null;
+}
+
+
+// 模型偶尔把某个字符串的收尾引号写成单引号（"scene": "……缝。', 然后换行接 "recap": …），
+// 只在「单引号 + 逗号 + 下一个双引号字段名」这种位置把它改回双引号，别处的单引号不动。
+const QUOTE_FIELDS = 'npcLines|recap|rolls|growth|hp|items|titles|status|outfits|npcs|flags|newRooms|links|doors|layout|quests|clock|combat|event|betray|tempt|skipEvent|draw|memory|ending|end|readyToEnd|readyReason|endTone|highlight|scene|narrative';
+function repairQuoteClose(src) {
+  const t = String(src ?? '');
+  const re = new RegExp("'(\\s*,\\s*\"(?:" + QUOTE_FIELDS + ")\"\\s*:)", 'g');
+  const cand = t.replace(re, '"$1');
+  if (cand === t) return null;
+  try { const o = JSON.parse(cand); if (o && typeof o.scene === 'string') return cand; } catch { /* 还是坏 */ }
   return null;
 }
