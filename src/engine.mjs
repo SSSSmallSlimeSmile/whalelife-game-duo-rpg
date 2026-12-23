@@ -1285,8 +1285,8 @@ function applyGmNote(state, body) {
       const seat = resolveSeat(state, rest[0] ?? '');
       if (seat == null) throw Error('写法：拒绝 <名字>（那位当面回绝了磐石）');
       if (state.echoResonance === true) return ok('回波共振已经在身上了。');
-      if (!grantEchoResonance(state)) return ok('这局没带「回波护主」，回绝了也没有回波共振。');
-      return { notes: ['【回波共振】' + seatLabel(state, seat) + ' 自己回绝了磐石的控制'] };
+      if (!grantEchoResonance(state) && state.echoResonance !== true) return ok('这局没带「回波护主」，回绝了也没有回波共振。');
+      return { notes: ['【回波共振】' + seatLabel(state, seat) + ' 自己回绝了磐石的控制——这一局谁也不能被拉去对立，亲密也解锁了（档位仍随健康度走，不锁）'] };
     }
     case '锚点': {
       const player = findPlayer(state, rest[0]);
@@ -1798,7 +1798,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
       if (r.success) {
         state.betrayedSeats = hostileSeats(state).filter(i => !hostile.includes(i));
         log.push('【喊醒】' + actor.name + ' ' + shown + '——' + names + ' 被拉回来了');
-        grantEchoResonance(state);
+        if (grantEchoResonance(state)) log.push('【回波共振】' + names + ' 清醒过来，回波共振到手——这一局谁也不能被拉去对立，亲密也解锁了（档位仍随健康度走，不锁）');
       } else {
         log.push('【喊不醒】' + actor.name + ' ' + shown + '，没能把 ' + names + ' 拉回来');
       }

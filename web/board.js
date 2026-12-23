@@ -2059,7 +2059,7 @@ function relicBlock(view) {
   const sec = el('section', 'wd-jr-sec wd-relic-sec');
   sec.append(el('div', 'wd-sheet-tag', '遗物 · ' + (relic.name ?? '遗物')));
   sec.append(el('div', 'wd-jr-line wd-relic-line',
-    (relic.suspended ? '已挂起（有人站到了对立面）' : 'T' + (relic.tier ?? 0) + ' · ' + (relic.tierName ?? '') + (relic.betrayImmune ? ' · 叛变免疫' : ''))
+    (relic.suspended ? '已挂起（有人站到了对立面）' : 'T' + (relic.tier ?? 0) + ' · ' + (relic.tierName ?? '') + (relic.resonance && relic.tier < 2 ? ' · 回波共振已得（不锁档，免疫）' : (relic.betrayImmune ? ' · 叛变免疫' : '')))
     + '　携带：' + (relic.carrier || '—') + '　护着：' + (relic.protected || '—')));
   const crisis = Number(relic.crisis);
   if (Number.isFinite(crisis)) {

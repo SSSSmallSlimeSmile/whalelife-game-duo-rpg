@@ -108,8 +108,7 @@ export function echoInfo(state) {
   if (downed || ratio <= 0.25 || d >= 0.62) baseTier = 3;
   else if (ratio <= 0.40 || d >= 0.45) baseTier = 2;
   else if (ratio <= 0.55 || d >= 0.30) baseTier = 1;
-  // 鲸席靠自己拒了磐石、或被控制后又清醒：回波共振锁在第二档，血回来了也不掉。
-  if (state?.echoResonance === true && baseTier < 2) baseTier = 2;
+  // 回波共振只是「已经拿到」（免疫 + 亲密），不锁档位：档位还是看健康度。
   const tb = state?.combat?.relicTempBoost;
   const hasBoost = !suspended && tb?.relicId === ECHO_ID && (Number(tb.rounds) || 0) > 0;
   const effectiveTier = Math.min(3, baseTier + (hasBoost ? (Number(tb.boost) || 1) : 0));
@@ -406,13 +405,16 @@ export function echoTierNotice(state, log = []) {
 export function grantEchoResonance(state) {
   if (!echoCfg(state) || state.echoResonance === true) return false;
   state.echoResonance = true;
+  state.echoBetrayImmune = true;
   return true;
 }
 
-// 回波共振（T2）及以上：两人的回波锁在一处，磐石的低语拉不动——叛变免疫。
+// 叛变免疫：拿到了回波共振（不论档位），或曾到过 T2——磐石的低语拉不动。
 export function echoBetrayImmune(state) {
   const info = echoInfo(state);
   if (!info || info.suspended) return false;
+  // 回波共振拿到了：免疫不靠档位，不论血多少一直在。
+  if (state.echoResonance === true) { state.echoBetrayImmune = true; return true; }
   if (info.effectiveTier >= 2) state.echoBetrayImmune = true;
   return state.echoBetrayImmune === true;
 }
@@ -426,6 +428,7 @@ export function echoView(state) {
     tier: info.effectiveTier, baseTier: info.baseTier, tierName: info.tierDef?.name ?? '',
     crisis: info.crisisScore,
     betrayImmune: echoBetrayImmune(state),
+    resonance: state.echoResonance === true,
     carrier: state.players[info.carrierSeat]?.name ?? '', protected: state.players[info.protectedSeat]?.name ?? '',
     ...(flags ? { shieldGranted: flags.shieldGranted, markedTargetUid: flags.markedTargetUid } : {}),
   };
