@@ -1,5 +1,5 @@
 {
-  "scenario": "wolf_attacks",
+  "scenario": "access_changed",
   "vectorRecall": true,
   "tableHint": true,
   "carryLegacy": false,
@@ -8,5 +8,9 @@
   "clock": {
     "phase": "夜",
     "weather": "雨"
+  },
+  "world": "ai_crisis",
+  "worldPicks": {
+    "ai_crisis": "access_changed"
   }
 }

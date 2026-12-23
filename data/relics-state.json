@@ -1,0 +1,13 @@
+{
+  "ai_crisis": {
+    "unlocked": [
+      "echo_protector"
+    ],
+    "meta": {
+      "echo_protector": {
+        "firstUnlockedFrom": "access_changed",
+        "clearCount": 1
+      }
+    }
+  }
+}

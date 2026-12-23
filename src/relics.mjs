@@ -382,6 +382,32 @@ export async function tryUnlockEcho(state) {
 }
 
 // 给页面看的一行摘要。
+// 档位换档时在动作记录里留一行——非战斗时看得见的唯一变化。
+export function echoTierNotice(state, log = []) {
+  const v = echoView(state);
+  if (!v) return false;
+  const prev = Number(state.relicTierSeen ?? 0);
+  if (v.tier === prev) { state.relicTierSeen = v.tier; return false; }
+  state.relicTierSeen = v.tier;
+  const info = echoInfo(state);
+  const prot = info ? state.players[info.protectedSeat] : null;
+  const hp = prot ? prot.name + ' HP ' + prot.hp + '/' + prot.maxHp : '';
+  const pct = Math.round((Number(v.crisis) || 0) * 100);
+  const zh = ['零', '一', '二', '三'][v.tier] ?? v.tier;
+  log.push('【回波护主】' + (v.tier > prev ? '升到' : '回落到') + '第' + zh + '档 · ' + v.tierName + '（' + hp + '，危急度 ' + pct + '%）');
+  if (!v.suspended && v.tier >= 2) state.echoBetrayImmune = true;
+  if (v.tier >= 2 && prev < 2) log.push('【回波共振】两人的回波锁在一处——这一局谁也不能被拉去对立；亲密也解锁了');
+  return true;
+}
+
+// 回波共振（T2）及以上：两人的回波锁在一处，磐石的低语拉不动——叛变免疫。
+export function echoBetrayImmune(state) {
+  const info = echoInfo(state);
+  if (!info || info.suspended) return false;
+  if (info.effectiveTier >= 2) state.echoBetrayImmune = true;
+  return state.echoBetrayImmune === true;
+}
+
 export function echoView(state) {
   const info = echoInfo(state);
   if (!info) return null;
@@ -390,6 +416,7 @@ export function echoView(state) {
     id: ECHO_ID, name: info.name, suspended: info.suspended,
     tier: info.effectiveTier, baseTier: info.baseTier, tierName: info.tierDef?.name ?? '',
     crisis: info.crisisScore,
+    betrayImmune: echoBetrayImmune(state),
     carrier: state.players[info.carrierSeat]?.name ?? '', protected: state.players[info.protectedSeat]?.name ?? '',
     ...(flags ? { shieldGranted: flags.shieldGranted, markedTargetUid: flags.markedTargetUid } : {}),
   };

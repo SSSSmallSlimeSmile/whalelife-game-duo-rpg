@@ -1816,8 +1816,16 @@ function tlLine(event) {
   return line;
 }
 
+// 骰子、线索、成长、得失这些前头不带【】的段，也要各自成行——不然「谁掷的、掷出什么」会跟动作挤成一句。
+const ACTION_SEG = /\s+(?=(?:线索：|（骰子写法看不懂|（忽略成长|裁判自写了加值|[^\s（【]{1,14}(?:（[^）]{0,10}）)?\s+(?:掷\s|HP\s+\d|得到「|失去「|获得称谓|成长：|得了(?:增益|减益)?「|不再「|换上了|换回了)))/u;
 function appendActionText(line, text) {
-  const parts = displayText(text).split(/\r?\n|(?=【[^】\n]+】)/).map(s => s.trim()).filter(Boolean);
+  const parts = [];
+  for (const chunk of displayText(text).split(/\r?\n|(?=【[^】\n]+】)/)) {
+    for (const seg of chunk.split(ACTION_SEG)) {
+      const s = seg.trim();
+      if (s) parts.push(s);
+    }
+  }
   parts.forEach((part, i) => {
     if (!i) line.append(document.createTextNode(part));
     else line.append(el('div', 'wd-tl-sub', part));
@@ -2051,7 +2059,7 @@ function relicBlock(view) {
   const sec = el('section', 'wd-jr-sec wd-relic-sec');
   sec.append(el('div', 'wd-sheet-tag', '遗物 · ' + (relic.name ?? '遗物')));
   sec.append(el('div', 'wd-jr-line wd-relic-line',
-    (relic.suspended ? '已挂起（有人站到了对立面）' : 'T' + (relic.tier ?? 0) + ' · ' + (relic.tierName ?? ''))
+    (relic.suspended ? '已挂起（有人站到了对立面）' : 'T' + (relic.tier ?? 0) + ' · ' + (relic.tierName ?? '') + (relic.betrayImmune ? ' · 叛变免疫' : ''))
     + '　携带：' + (relic.carrier || '—') + '　护着：' + (relic.protected || '—')));
   const crisis = Number(relic.crisis);
   if (Number.isFinite(crisis)) {
@@ -2140,8 +2148,6 @@ function journalPack(view) {
     sec.append(el('div', 'wd-jr-line', '钱袋：' + (player.gold ?? 0) + ' 金'));
     body.append(sec);
   }
-  const relicBox = relicBlock(view);
-  if (relicBox) body.append(relicBox);
   if (!(view.players ?? []).length) body.append(el('p', 'wd-jr-text', '还没读到人。'));
   return body;
 }

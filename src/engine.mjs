@@ -17,7 +17,7 @@ import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, composeNar
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
 import { getScenario } from './scenarios.mjs';
-import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, echoFleeBonus, echoAppeal, echoAppealAdvantage, echoBlockStatus, echoSilenceAcBonus, echoSilenceFirstHit, echoApplyAnchorBoost, echoTick, echoT0Bonus, echoView, echoUnlocked, ensureEchoShield, echoBeforeHit, echoOnCarrierHit, tryUnlockEcho, ECHO_ID } from './relics.mjs';
+import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, echoFleeBonus, echoAppeal, echoAppealAdvantage, echoBlockStatus, echoSilenceAcBonus, echoSilenceFirstHit, echoApplyAnchorBoost, echoTick, echoTierNotice, echoT0Bonus, echoView, echoUnlocked, ensureEchoShield, echoBeforeHit, echoOnCarrierHit, tryUnlockEcho, echoBetrayImmune, ECHO_ID } from './relics.mjs';
 
 const schema = 'duo-rpg/table-v1';
 
@@ -1275,6 +1275,7 @@ function applyGmNote(state, body) {
       if (seat == null) throw Error('认不出这个席位：' + word);
       state.betrayedSeats ??= [];
       if (state.betrayedSeats.includes(seat)) return ok(seatLabel(state, seat) + ' 已经在对立面了。');
+      if (echoBetrayImmune(state)) return ok('回波共振把两人锁在一处——这一刻谁也没法被拉走。');
       state.betrayedSeats.push(seat);
       state.hadHandshakeOrBetrayal = true;
       return { notes: ['【反水】' + seatLabel(state, seat) + ' 转向了对立。'] };
@@ -1970,6 +1971,7 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     log.push('【对峙】' + down + ' 倒下了，' + up + ' 还站在对立面——没有散场');
   }
   echoTick(state);
+  echoTierNotice(state, log);
   return log;
 }
 
@@ -2036,6 +2038,13 @@ export function legalActions(state) {
   });
   if (state.players.some((mate, seat) => seat !== state.current && mate.room === player.room)) {
     list.push({ id: 'assist', label: '给同伴打下手' });
+  }
+  {
+    const mate = state.players.find((m, seat) => seat !== state.current && m.room === player.room);
+    const cool = state.round - Number(state.intimateRound ?? -99) >= 2;
+    if (mate && echoBetrayImmune(state) && !isDown(mate) && !isDown(player) && cool) {
+      list.push({ id: 'intimate', label: '与' + mate.name + '亲近（回血 · 得「餍足」）' });
+    }
   }
   if ((room.spots ?? []).some(spot => spot?.id && spot.id !== player.spot)) {
     list.push({ id: 'goto', label: '走到屋里某一处', payload: { type: 'json', label: '屋里位置', placeholder: '{"spot":"块id","text":"顺手做的事"}' } });
@@ -2401,10 +2410,14 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     if (seat != null) {
       state.betrayedSeats ??= [];
       if (!state.betrayedSeats.includes(seat)) {
-        state.betrayedSeats.push(seat);
-        state.hadHandshakeOrBetrayal = true;
-        const reason = String(gm.betray.reason ?? '').trim().slice(0, 60);
-        log.push('【反水】' + seatLabel(state, seat) + ' 转向了对立' + (reason ? '（' + reason + '）' : ''));
+        if (echoBetrayImmune(state)) {
+          log.push('【回波共振】' + seatLabel(state, seat) + ' 耳边那点低语被压了回去——两人锁在一处，没能转向');
+        } else {
+          state.betrayedSeats.push(seat);
+          state.hadHandshakeOrBetrayal = true;
+          const reason = String(gm.betray.reason ?? '').trim().slice(0, 60);
+          log.push('【反水】' + seatLabel(state, seat) + ' 转向了对立' + (reason ? '（' + reason + '）' : ''));
+        }
       }
     }
   }
@@ -2447,6 +2460,7 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     state.readyReason = state.readyToEnd ? gm.readyReason || gm.recap || '' : '';
   }
   recordMemories(state, gm, log, flagTexts);
+  echoTierNotice(state, log);
 }
 
 // 旧档保留原有顺序、进度和备注，只补本剧本的证据词。
@@ -2633,8 +2647,11 @@ export async function act(previous, actionId, payload) {
     const result = applyGmNote(state, freeText);
     state.gmNotes = [...(state.gmNotes ?? []), ...result.notes.filter(t => !String(t).startsWith('写法：'))].slice(-12);
     for (const t of result.notes) if (String(t).startsWith('【遭遇】')) state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq, title: '遭遇', text: String(t).replace(/^【遭遇】\s*/, '') }];
-    state.message = result.notes.join('；') || 'GM 手记记下了。';
-    return { state, events: result.notes.map(t => 'GM：' + t) };
+    const tierNotes = [];
+    echoTierNotice(state, tierNotes);
+    const notesAll = [...result.notes, ...tierNotes];
+    state.message = notesAll.join('；') || 'GM 手记记下了。';
+    return { state, events: notesAll.map(t => 'GM：' + t) };
   }
 
   // 问裁判：走 free 通道，不推回合，只要一段回答。答出来的东西照样能落进世界。
@@ -2780,6 +2797,22 @@ export async function act(previous, actionId, payload) {
     if (!mate) throw Error('身边没别人，插不上手。');
     state.assist = { round: state.round, seat, name: player.name, target: mate.name };
     events.push(`${player.name}给${mate.name}打下手`);
+  }
+
+  if (normalized === 'intimate') {
+    const mate = state.players.find((p, seat) => seat !== state.current && p.room === player.room);
+    if (!mate) throw Error('身边没别人。');
+    const gains = [];
+    for (const p of [player, mate]) {
+      const before = p.hp;
+      p.hp = Math.min(p.maxHp, p.hp + 6);
+      gains.push(p.name + (p.hp > before ? ' +' + (p.hp - before) : ' 已满'));
+      if (!Array.isArray(p.status)) p.status = [];
+      p.status = p.status.filter(s => s.name !== '餍足');
+      p.status.push({ name: '餍足', kind: 'buff', note: '身上暖着，心跳缓下来', until: state.round + 3 });
+    }
+    state.intimateRound = state.round;
+    events.push('【亲密】' + player.name + ' 与 ' + mate.name + ' 亲近——' + gains.join('、') + '，两人都得「餍足」（3 轮）');
   }
 
   if (rawId.startsWith('act-')) {
