@@ -517,7 +517,8 @@ export async function apply(ctx: any) {
     const world = Object.hasOwn(incoming, 'world') ? incoming.world : payload.world ?? current;
     const data = catalog(world, raw);
     if (!Object.hasOwn(payload, 'settings')) return data;
-    const next = data.settings;
+    // 保留文件里其它字段（worldPicks 等），别让存一次设置把它们洗掉。
+    const next = { ...raw, ...data.settings };
     const switching = world !== current;
     if (Object.hasOwn(incoming, 'scenario')) {
       const id = incoming.scenario;

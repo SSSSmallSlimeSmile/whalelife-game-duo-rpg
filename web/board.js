@@ -4063,6 +4063,10 @@ function renderLobby(root, match, allowAbandon = false) {
   }
   root.append(top,caption,list,options,foot,status);
   let selected = '', current, dirty = false, loading = false, moreOpen = false;
+  let relicOffer = null;
+  // 上次选过的剧本：记在浏览器里，按世界分别存；门厅一开就自动选回它。
+  const PICK_STORE = 'wd-lobby-picks';
+  const readPicks = () => { try { return JSON.parse(localStorage.getItem(PICK_STORE) || '{}') || {}; } catch { return {}; } };
   let selectedWorld = deskWorld(match);
   const worldRow = el('label','wd-world-row');
   const worldSelect = el('select');
@@ -4147,19 +4151,14 @@ function renderLobby(root, match, allowAbandon = false) {
     field('weather','天气',s.clock.weather, null, more);
     field('vectorRecall','向量召回',s.vectorRecall, null, more);
     field('tableHint','桌边提示',s.tableHint, null, more);
-    field('carryLegacy','带纪念物',s.carryLegacy, null, more);
-    for (const relic of (data.relics ?? [])) {
-      const row = el('label','wd-switch');
-      const input = el('input'); input.type = 'checkbox'; input.checked = false; input.name = 'relic-' + relic.id;
-      row.title = relic.desc || '';
-      row.append(input, el('span','','带遗物 · ' + relic.name));
-      input.oninput = () => { dirty = true; };
-      controls.relic = input;
-      more.append(row);
-    }
+    // 遗物并进「带纪念物」：只有解锁过才出现，勾上就一起带。
+    relicOffer = (data.relics ?? [])[0] || null;
+    field('carryLegacy', relicOffer ? ('带纪念物 · 附赠遗物「' + relicOffer.name + '」') : '带纪念物', s.carryLegacy, null, more);
+    controls.carryLegacy.title = relicOffer ? (relicOffer.desc || relicOffer.name) : '';
   }
   function choose(id) {
     selected = id;
+    if (id) { try { const p = readPicks(); p[selectedWorld] = id; localStorage.setItem(PICK_STORE, JSON.stringify(p)); } catch {} }
     for (const card of list.children) {
       const on = card.dataset.id === id;
       card.classList.toggle('is-chosen',on);
@@ -4238,7 +4237,9 @@ function renderLobby(root, match, allowAbandon = false) {
           heading,el('p','',sc.hook),tools);
         list.append(card);
       }
-      choose(switching ? data.settings.scenario : data.cards.some(c=>c.id===selected) ? selected : '');
+      const memoPick = readPicks()[data.worldId];
+      const wantedPick = [memoPick, data.settings?.scenario].find(id => id && data.cards.some(c => c.id === id)) || '';
+      choose(switching ? wantedPick : data.cards.some(c=>c.id===selected) ? selected : wantedPick);
     } catch (e) {
       if (switching) {
         worldSelect.value = selectedWorld;
@@ -4266,7 +4267,7 @@ function renderLobby(root, match, allowAbandon = false) {
     if (!selected || starting || loading) return;
     const c = controls;
     const draft = { world:selectedWorld, startRoom:c.startRoom.value, tone:c.tone.value, vectorRecall:c.vectorRecall.checked,
-      tableHint:c.tableHint.checked, carryLegacy:c.carryLegacy.checked, relic:Boolean(c.relic?.checked),
+      tableHint:c.tableHint.checked, carryLegacy:c.carryLegacy.checked, relic:Boolean(relicOffer && c.carryLegacy.checked),
       humanName:c.humanName.value.trim(), whaleName:c.whaleName.value.trim(),
       clock:{phase:c.phase.value, weather:c.weather.value.trim()} };
     // 名字最多 12 个字，跟引擎那边同一条线。

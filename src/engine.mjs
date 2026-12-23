@@ -1443,8 +1443,24 @@ function seedPlayer(seed, role, name, room = startingRoom) {
 
 export function lobbySettings(raw, pack, cards) {
   const settings = readGameSettings(true, raw, pack);
+  // 每个世界记一个上次选的剧本（worldPicks）；没有就退回全局 scenario，再不认就取第一条。
+  const pick = raw?.worldPicks?.[pack.id];
+  if (typeof pick === 'string' && cards.some(card => card.id === pick)) settings.scenario = pick;
   if (!cards.some(card => card.id === settings.scenario)) settings.scenario = cards[0]?.id ?? '';
   return settings;
+}
+
+// 门厅记住上一次选的世界和剧本：下次开门厅直接落在那里。
+async function rememberLobby(world, scenarioId = '') {
+  try {
+    const raw = readGameConfig();
+    const picks = raw.worldPicks && typeof raw.worldPicks === 'object' && !Array.isArray(raw.worldPicks) ? { ...raw.worldPicks } : {};
+    if (scenarioId) picks[world] = scenarioId;
+    const next = { ...raw, world };
+    if (scenarioId) next.scenario = scenarioId;
+    if (Object.keys(picks).length) next.worldPicks = picks;
+    await writeFile(GAME_SETTINGS, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  } catch { /* 记不住也不影响这一局 */ }
 }
 
 function lobbyData(seating, world, draft = null, prev = null) {
@@ -1480,7 +1496,9 @@ async function begin(lobby, key, payload) {
     const prev = lobby.players?.some(p => p.role === 'human')
       ? { human: lobby.players.find(p => p.role === 'human')?.name, whale: lobby.players.find(p => p.role === 'whale')?.name }
       : null;
-    return { state: { ...lobby, artKey: lobby.artKey ?? randomBytes(16).toString('hex'), ...lobbyData(lobby.seating, selected, draft, prev) }, events: [] };
+    const refreshed = { ...lobby, artKey: lobby.artKey ?? randomBytes(16).toString('hex'), ...lobbyData(lobby.seating, selected, draft, prev) };
+    await rememberLobby(selected);
+    return { state: refreshed, events: [] };
   }
   const card = lobby.scenarios.find(s => 'begin-' + s.id === key);
   if (!card) throw Error('这个剧本不属于这个世界');
@@ -1523,6 +1541,7 @@ async function begin(lobby, key, payload) {
       if (gm.parsed && gm.scene) { fillGmTokens(gm, state); state.narrative = gm.scene; state.npcLines = gm.npcLines; }
     } catch { /* 退回屋子描述 */ }
   }
+  await rememberLobby(pack.id, picked.id);
   return { state, events: ['开始《' + picked.title + '》'] };
 }
 
