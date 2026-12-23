@@ -2457,10 +2457,15 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     }
   }
   if (gm.tempt && typeof gm.tempt === 'object') {
-    const seat = resolveSeat(state, gm.tempt.seat);
+    // 招揽只冲着鲸席去：席位写成别人（比如误写成人席）或没写，都改记到鲸席头上；
+    // 单人桌没有鲸席，这条就不落——人席没有回绝/应下的动作，落下也没人接得住。
+    const saidSeat = resolveSeat(state, gm.tempt.seat);
+    const whaleSeat = state.players.findIndex(p => p.role === 'whale');
+    const seat = saidSeat != null && state.players[saidSeat]?.role === 'whale' ? saidSeat : (whaleSeat >= 0 ? whaleSeat : null);
     const offer = String(gm.tempt.offer ?? '').trim().slice(0, 120);
     const words = String(gm.tempt.text ?? '').trim().slice(0, 400);
     if (seat != null && (offer || words)) {
+      if (saidSeat != null && saidSeat !== seat) log.push('（招揽）席位上写的是「' + seatLabel(state, saidSeat) + '」，改记到 ' + seatLabel(state, seat) + ' 头上');
       const target = state.players[seat];
       state.hadHandshakeOrBetrayal = true;
       if (echoBetrayImmune(state)) {
