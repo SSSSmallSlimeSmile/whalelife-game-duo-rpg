@@ -875,7 +875,13 @@ function rememberItem(state, name, info = {}) {
   // 武器：带伤害骰的物品可以拿来打人，没有就徒手。
   const stat = typeof info.stat === 'string' && Object.hasOwn(playerSeeds.human.stats, info.stat) ? info.stat : prior?.stat;
   const damage = typeof info.damage === 'string' && /^\d{0,2}d\d{1,3}(?:[+-]\d{1,3})?$/i.test(info.damage.trim()) ? info.damage.trim() : prior?.damage;
-  state.itemMeta = { ...state.itemMeta, [name]: { category, desc, key, ...(stat ? { stat } : {}), ...(damage ? { damage } : {}) } };
+  // 带「清醒锚点」那种效果的物品：tags / autoBlock / activeUse 也要留住，不然引擎认不出它。
+  const tags = (Array.isArray(info.tags) ? info.tags : prior?.tags ?? [])
+    .filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().slice(0, 20)).slice(0, 12);
+  const autoBlock = info.autoBlockStatus === true || prior?.autoBlock === true;
+  const activeUse = Boolean(info.activeUse) || prior?.activeUse === true;
+  state.itemMeta = { ...state.itemMeta, [name]: { category, desc, key, ...(stat ? { stat } : {}), ...(damage ? { damage } : {}),
+    ...(tags.length ? { tags } : {}), ...(autoBlock ? { autoBlock: true } : {}), ...(activeUse ? { activeUse: true } : {}) } };
 }
 
 function addTitle(player, title) {
@@ -942,7 +948,8 @@ export const GM_HELP =
   '传送 <名字> 酒窖 ／ 落脚 <名字> 二楼·<名字>的房间 ／ 布局 酒馆 加 后厨 东 灶台边堆着柴 ／ 方位 酒馆 吧台 北 ／ 坐标 酒馆 吧台 0.5 0.1 ／ 布局 酒馆 删 后厨 ／ ' +
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗 ／ ' +
-  '事件 ／ 事件 blackout ／ 衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原';
+  '事件 ／ 事件 blackout ／ 衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原 ／ ' +
+  '叛变 <名字> ／ 叛变 无 ／ 锚点 <名字> 撕开 ／ 转赠 锚点 <名字>';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 export function askRulesNow(settings = gmSettings()) {
@@ -950,7 +957,7 @@ export function askRulesNow(settings = gmSettings()) {
   return ASK_RULES.replace('__ASK_LEN__', '场面 ' + lo + ' 到 ' + hi + ' 字');
 }
 
-const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。__ASK_LEN__：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、outfits、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。';
+const ASK_RULES = '【怎么回】这不是一步动作，不消耗回合，也不用推剧情。这是裁判在桌边直接回你话，不是写小说：分句分段，每段两三句，别写成一整段散文墙；有人开口就用「」，不要第三人称转述。玩家问的是戏外的事（接下来该怎么做、能不能透露点、这个规则怎么算），就直接用人话答，不加任何标记（不要写「（戏外）」这类字样），也不掺戏里的描写和场面。仍然只回那个 JSON 对象。要改屋里的分区就照这个形状写：{"scene":"一段场面","layout":[{"room":"tavern","add":"后厨","dir":"east","note":"灶台边堆着柴"}]}；删掉一块写 {"room":"tavern","remove":"后厨"}；要归到某一区域就带 zone（一楼／楼上／地窖），例如 {"room":"tavern","add":"客房","zone":"楼上"}；把几块并成一块写 {"room":"tavern","merge":["楼上左手那间","楼上右手那间"],"into":"楼上客房","note":"两人同住"}——merge 里列的旧块会真的被删掉，into 那块若已有就改备注、没有就新建。说「合并」「并成一间」「不再分两间」时必须用 merge，只 add 一块新的、旧的留着，地图上就还是好几块。__ASK_LEN__：能办到就在场面里办到（要开新屋就给 newRooms，要在屋里分出一块就给 layout，要改东西就照原格式给 items、status、flags、hp、npcs、outfits、event），办不到就直说办不到、为什么。提到的是屋里的一块（后厨、二楼某间客房、柜台后面），不是新地方，就用 layout 加到那间屋上——不要用 newRooms 造新房间，也不要只记成线索。别替两位玩家做决定，也别替他们说话。玩家要你摆一场战斗（比如「遭遇 gray_wolf」）时，在返回的 JSON 里加 combat:{\"spawnMobs\":[\"模板id\"]}，怪物会真的进来；命中、伤害、扣血由引擎算，别只在 scene 里写它进来了。要给人挂临时状态（手抖、警惕、被信、受伤）写 status：[{"actor":"名字","add":{"name":"手抖","kind":"debuff","note":"一句说明","rounds":2}}]（kind 只用 buff/debuff；撤掉写 {"actor":"名字","remove":"手抖"}）；要凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"一句话描写","room":"房间 id"}]（每轮最多两位，room 省略就落到玩家所在的屋）；玩家的话让戏里真出了事（怪物进来、有人闯门、东西变了、出状况），把这段戏写在 event:{\"title\":\"遭遇\",\"text\":\"…\"} 里，a 只留回答他的那句；只是回答、没让世界变化的话，全写进 scene 就行。再一条：玩家要「给个 buff／效果／好处」时，那就归你管——写 status，kind 用 buff，rounds 写持续几轮（例：{\"actor\":\"名字\",\"add\":{\"name\":\"餍足\",\"kind\":\"buff\",\"note\":\"身上暖着，睡得好\",\"rounds\":3}}）。那件事本身没有按钮，写在 scene 里就行，不用另造动作。凡你能用 items、status、hp、titles、flags、npcs、event、layout、newRooms、combat 办到的，就直接办，别回「系统不给」「我没有权限」「不该去做」「做不到」这类话。要让人转向对立，写 betray:{\"seat\":\"名字\",\"reason\":\"缘由\"}（seat 写名字或 0/1，只写还没转向的那位）；要让什么势力向某位发招揽（诱降、开条件、递话），写 tempt:{\"seat\":\"名字\",\"offer\":\"条件一句话\",\"text\":\"那段原话\"}——只落一张招揽卡，不改状态。';
 
 function findPlayer(state, word) {
   const name = String(word ?? '').trim();
@@ -1254,6 +1261,42 @@ function applyGmNote(state, body) {
       for (const p of state.players) if (p.combatFlags) { p.combatFlags.defending = false; p.combatFlags.guarding = null; p.combatFlags.exposed = false; }
       return ok('战斗结束。');
     }
+    case '叛变': case '反水': {
+      const word = rest[0];
+      if (!word) throw Error('写法：叛变 <名字>（要收回就写 叛变 无）');
+      if (['无', '和好', '取消', '收回', '解除'].includes(word)) {
+        if (!hostileSeats(state).length) return ok('本来就没人转向对立。');
+        const names = hostileSeats(state).map(i => seatLabel(state, i)).join('、');
+        state.betrayedSeats = [];
+        return ok(names + ' 不再是对立的——回到了这一边。');
+      }
+      const seat = resolveSeat(state, word);
+      if (seat == null) throw Error('认不出这个席位：' + word);
+      state.betrayedSeats ??= [];
+      if (state.betrayedSeats.includes(seat)) return ok(seatLabel(state, seat) + ' 已经在对立面了。');
+      state.betrayedSeats.push(seat);
+      return { notes: ['【反水】' + seatLabel(state, seat) + ' 转向了对立。'] };
+    }
+    case '锚点': {
+      const player = findPlayer(state, rest[0]);
+      const word = rest.slice(1).join(' ');
+      if (!player || !/撕|用|开/.test(word)) throw Error('写法：锚点 <名字> 撕开');
+      const notes = [];
+      if (!useAnchor(state, player, state.players.indexOf(player), notes)) throw Error(player.name + ' 身上没有能撕开的清醒锚点。');
+      return { notes };
+    }
+    case '转赠': case '转交': {
+      const word = rest[0] ?? '';
+      const target = findPlayer(state, rest.slice(1).join(' '));
+      if (!word || !target) throw Error('写法：转赠 锚点 <名字>');
+      const from = state.players.find(p => p !== target && (p.inventory ?? []).some(n => n === word || n.includes(word)));
+      if (!from) throw Error('没有人身上有「' + word + '」。');
+      const item = (from.inventory ?? []).includes(word) ? word : from.inventory.find(n => n.includes(word));
+      if (target.inventory.includes(item)) return ok(target.name + ' 身上已经有一件了。');
+      takeFromInventory(from, item);
+      target.inventory.push(item);
+      return ok(from.name + ' 把「' + item + '」递给了 ' + target.name);
+    }
     default:
       throw Error('认不出「' + verb + '」这条手记。发「帮助」看能写哪些。');
   }
@@ -1274,6 +1317,74 @@ function isDown(player) {
   return player?.hp == null ? player?.combatFlags?.downed === true : player.hp <= 0;
 }
 
+// 反水：哪些席位转向了对立面。存席位下标，不放进 combatFlags——那个每轮开头会被洗掉。
+function hostileSeats(state) {
+  return Array.isArray(state?.betrayedSeats) ? state.betrayedSeats.filter(i => Number.isInteger(i)) : [];
+}
+function isHostile(state, seat) {
+  return hostileSeats(state).includes(seat);
+}
+function seatLabel(state, seat) {
+  return state?.players?.[seat]?.name ?? ('座位 ' + seat);
+}
+function resolveSeat(state, value) {
+  const players = state?.players ?? [];
+  if (typeof value === 'number' && Number.isInteger(value) && players[value]) return value;
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const byRole = { human: 'human', whale: 'whale', 人: 'human', 人席: 'human', 鲸: 'whale', 鲸席: 'whale' }[raw];
+  if (byRole) {
+    const i = players.findIndex(p => p.role === byRole);
+    return i >= 0 ? i : null;
+  }
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return players[n] ? n : null;
+  }
+  const hit = players.findIndex(p => p.name === raw || String(p.name).split(/[（(]/)[0].trim() === raw);
+  return hit >= 0 ? hit : null;
+}
+
+// 清醒锚点：包里带着它，干扰类状态自动挡一次；也能主动撕开（离线静默）。
+function anchorMeta(state, name) {
+  const meta = state?.itemMeta?.[name];
+  return meta && typeof meta === 'object' ? meta : null;
+}
+function anchorInInventory(state, player) {
+  return (player?.inventory ?? []).find(n => anchorMeta(state, n)?.autoBlock === true) ?? null;
+}
+function takeFromInventory(player, name) {
+  const at = (player?.inventory ?? []).indexOf(name);
+  if (at >= 0) player.inventory.splice(at, 1);
+  return at >= 0;
+}
+function isInterferenceStatus(state, anchor, status) {
+  const tags = anchorMeta(state, anchor)?.tags;
+  if (!Array.isArray(tags) || !tags.length) return false;
+  const hay = [status?.name, status?.note].filter(Boolean).join(' ');
+  return tags.some(tag => typeof tag === 'string' && tag.trim() && hay.includes(tag.trim()));
+}
+function useAnchor(state, player, seat, log) {
+  const at = (player?.inventory ?? []).findIndex(n => anchorMeta(state, n)?.activeUse === true);
+  if (at < 0) return false;
+  const anchor = player.inventory[at];
+  takeFromInventory(player, anchor);
+  const before = Array.isArray(player.status) ? player.status.length : 0;
+  if (Array.isArray(player.status)) player.status = player.status.filter(item => !isInterferenceStatus(state, anchor, item));
+  const cleared = before - (Array.isArray(player.status) ? player.status.length : 0);
+  const inCombat = Boolean(state.combat && (state.combat.mobs ?? []).some(m => m.hp > 0));
+  if (inCombat) {
+    state.combat.silence ??= {};
+    state.combat.silence[seat] = { untilRound: (state.round ?? 0) + 2, anchor };
+  } else {
+    state.silence = { seat, untilRound: (state.round ?? 0) + 1, anchor };
+  }
+  log.push('【离线静默】' + player.name + ' 撕开了' + anchor + '——贴片亮了一下，这一段里他暂时听不见那些杂音'
+    + (cleared ? '（清掉干扰 ' + cleared + ' 条）' : '')
+    + (inCombat ? '，持续到第 ' + state.combat.silence[seat].untilRound + ' 轮' : ''));
+  return true;
+}
+
 function copyForAction(previous) {
   const state = structuredClone(previous);
   worldOf(state);
@@ -1281,6 +1392,7 @@ function copyForAction(previous) {
   state.combat ??= null;
   state.creatures ??= {};
   state.nextMobSeq ??= 1;
+  state.betrayedSeats ??= [];
   for (const p of state.players) {
     p.titles ??= [];
     p.combatFlags = { defending: false, guarding: null, exposed: false, ...p.combatFlags, downed: isDown(p) };
@@ -1486,6 +1598,7 @@ function startTable(lobby, game, picked, pack, draft) {
     itemMeta: {},
     creatures: structuredClone(pack.creatures ?? {}),
     combat: null,
+    betrayedSeats: [],
     nextMobSeq: 1,
     pending: [],
     narrative: '',
@@ -1533,6 +1646,9 @@ const COMBAT_INTENTS = ['attack', 'feint', 'defend', 'guard', 'rescue', 'flee'];
 
 function combatIntentOf(rawId) {
   const id = String(rawId ?? '');
+  if (id === 'combat-attack-mate') return { intent: 'attack', target: 'mate' };
+  if (id === 'combat-appeal') return { intent: 'appeal' };
+  if (id === 'combat-use-anchor') return { intent: 'anchor' };
   if (id.startsWith('combat-attack-')) return { intent: 'attack', target: id.slice('combat-attack-'.length) };
   const rest = id.startsWith('combat-') ? id.slice('combat-'.length) : '';
   if (COMBAT_INTENTS.includes(rest)) return { intent: rest };
@@ -1600,12 +1716,13 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     p.combatFlags.exposed = false;
     p.combatFlags.escaped = false;
   }
+  state.combat.appealUsed ??= {};
 
   const mod = score => statModifier(score);
   const advActors = new Set();
   const dmgDone = new Map();
   const moves = acts.map(act => ({ seat: act.seat, action: act.action, ...(combatIntentOf(act.action) ?? {}) })).filter(m => m.intent);
-  const order = { defend: 1, guard: 1, feint: 2, rescue: 2, flee: 2, attack: 3 };
+  const order = { anchor: 0, defend: 1, guard: 1, feint: 2, rescue: 2, flee: 2, appeal: 2, attack: 3 };
   moves.sort((a, b) => (order[a.intent] ?? 3) - (order[b.intent] ?? 3));
   const attacked = new Map();
   for (const mv of moves) {
@@ -1618,6 +1735,31 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     const actor = state.players[mv.seat];
     if (!actor) continue;
     const flags = actor.combatFlags;
+    if (mv.intent === 'anchor') {
+      if (flags.downed) { log.push('（' + actor.name + ' 倒在地上，撕不开）'); continue; }
+      if (!useAnchor(state, actor, mv.seat, log)) log.push('（' + actor.name + ' 身上没有能撕开的清醒锚点）');
+      continue;
+    }
+    if (mv.intent === 'appeal') {
+      const hostile = hostileSeats(state);
+      if (!hostile.length) { log.push('（没有谁需要喊醒）'); continue; }
+      if (flags.downed) { log.push('（' + actor.name + ' 倒在地上，喊不出声）'); continue; }
+      state.combat.appealUsed ??= {};
+      if (state.combat.appealUsed[mv.seat]) { log.push('（' + actor.name + ' 这一场已经喊过一回了）'); continue; }
+      state.combat.appealUsed[mv.seat] = true;
+      const m = mod(actor.stats.魅 ?? 10);
+      const r = rollDice('1d20', 12, m);
+      if (!r) continue;
+      const names = hostile.map(i => seatLabel(state, i)).join('、');
+      const shown = '掷 ' + r.kept.join('/') + (m >= 0 ? '+' : '') + m + ' = ' + r.total + ' vs 12';
+      if (r.success) {
+        state.betrayedSeats = hostileSeats(state).filter(i => !hostile.includes(i));
+        log.push('【喊醒】' + actor.name + ' ' + shown + '——' + names + ' 被拉回来了');
+      } else {
+        log.push('【喊不醒】' + actor.name + ' ' + shown + '，没能把 ' + names + ' 拉回来');
+      }
+      continue;
+    }
     if (mv.intent === 'defend') { flags.defending = true; log.push('【姿态】' + actor.name + ' 沉住气，摆出防御姿势（这一轮挨打吃劣势）'); continue; }
     if (mv.intent === 'guard') {
       const mate = state.players.find((p, seat) => seat !== mv.seat);
@@ -1658,6 +1800,33 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
       continue;
     }
     if (mv.intent === 'attack') {
+      if (mv.target === 'mate') {
+        const mateSeat = state.players.findIndex((p, seat) => seat !== mv.seat);
+        const mate = state.players[mateSeat];
+        if (!mate) { log.push('（这里没有别人可以打）'); continue; }
+        if (!isHostile(state, mv.seat) && !isHostile(state, mateSeat)) { log.push('（没有人转向对立，这一下收住了手）'); continue; }
+        if (mate.combatFlags?.downed) { log.push('（' + mate.name + ' 已经倒地了）'); continue; }
+        const weapon = weaponOf(state, actor);
+        const atkMod = mod(actor.stats[weapon.stat] ?? 10);
+        const ac = 10 + mod(mate.stats.敏 ?? 10);
+        const mode = mate.combatFlags?.defending ? '2d20kl1' : '1d20';
+        const roll = rollDice(mode);
+        const raw = roll.kept[0];
+        const total = raw + atkMod;
+        const crit = raw === 20;
+        const hit = raw !== 1 && (crit || total >= ac);
+        if (!hit) { log.push('【未命中】' + actor.name + ' 用' + (weapon.name || '徒手') + '朝 ' + mate.name + ' 招呼：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + ac + (mate.combatFlags?.defending ? '（防御姿态）' : '')); continue; }
+        let mateDmg = rollDice(weapon.damage)?.total ?? 0;
+        if (crit) mateDmg += rollDice(weapon.damage)?.total ?? 0;
+        mateDmg = Math.max(1, mateDmg + atkMod);
+        mate.hp = Math.max(0, mate.hp - mateDmg);
+        log.push('【' + (crit ? '暴击' : '命中') + '】' + actor.name + ' 用' + (weapon.name || '徒手') + '打中 ' + mate.name + '：掷 ' + roll.rolls.join('/') + (atkMod >= 0 ? '+' : '') + atkMod + ' = ' + total + ' vs AC ' + ac + (mate.combatFlags?.defending ? '（防御姿态）' : '') + '，伤 ' + mateDmg + '（' + mate.name + ' HP ' + mate.hp + '/' + mate.maxHp + '）');
+        if (mate.hp === 0 && !mate.combatFlags.downed) {
+          mate.combatFlags.downed = true;
+          log.push('【倒地】' + mate.name + ' 撑不住倒下了');
+        }
+        continue;
+      }
       const mob = (state.combat.mobs ?? []).find(x => x.uid === mv.target && x.hp > 0);
       if (!mob) { log.push('【挥空】' + actor.name + ' 要打的那只已经不在了'); continue; }
       const weapon = weaponOf(state, actor);
@@ -1699,6 +1868,11 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
   state.combat.mobs = survivors;
   if (!survivors.length) { state.combat = null; log.push('【战斗结束】这一场的威胁清掉了'); return log; }
   if (state.players.every(p => p.combatFlags?.escaped)) { state.combat = null; log.push('【脱离战斗】两个人都甩开了，这一战到此为止'); return log; }
+  const escapedOnes = state.players.filter(p => p.combatFlags?.escaped);
+  if (escapedOnes.length && escapedOnes.length < state.players.length) {
+    const left = state.players.filter(p => !p.combatFlags?.escaped).map(p => p.name).join('、');
+    log.push('【独逃】' + escapedOnes.map(p => p.name).join('、') + ' 甩开了这一场、退到一边——只剩 ' + left + ' 还留在场上');
+  }
 
   // 怪物反击
   const byUid = new Map((gmCombat?.enemyActions ?? []).map(x => [x.mobUid, x]).filter(([k]) => k));
@@ -1731,6 +1905,11 @@ export function resolveCombat(state, acts, gmCombat, log = []) {
     }
   }
   if (state.players.every(p => p.combatFlags?.downed)) log.push('【全军覆没】' + (state.players.length > 1 ? '两个人都倒下了' : '你倒下了') + '，得靠外人或时间');
+  else if (hostileSeats(state).length && state.players.some(p => p.combatFlags?.downed)) {
+    const down = state.players.filter(p => p.combatFlags?.downed).map(p => p.name).join('、');
+    const up = state.players.filter(p => !p.combatFlags?.downed).map(p => p.name).join('、');
+    log.push('【对峙】' + down + ' 倒下了，' + up + ' 还站在对立面——没有散场');
+  }
   return log;
 }
 
@@ -1749,13 +1928,21 @@ function combatOnlyActions(state, player) {
     if (mob.hp > 0) list.push({ id: 'combat-attack-' + mob.uid, label: '对' + mob.name + '动手（HP ' + mob.hp + '/' + mob.maxHp + '，AC ' + mob.ac + '）' });
   }
   const mate = state.players.find((p, seat) => seat !== state.current);
-  if (mate && !isDown(mate)) {
+  const hostile = hostileSeats(state);
+  if (mate && hostile.length && !isDown(mate)) {
+    list.push({ id: 'combat-attack-mate', label: '对' + mate.name + '动手（HP ' + mate.hp + '/' + mate.maxHp + '）' });
+  }
+  if (mate && !isDown(mate) && !hostile.length) {
     list.push({ id: 'combat-feint', label: '佯攻，给同伴造一次优势' });
     list.push({ id: 'combat-guard', label: '挡在同伴身前' });
   }
+  if (hostile.length && !state.combat?.appealUsed?.[state.current]) {
+    list.push({ id: 'combat-appeal', label: '喊醒' + hostile.map(i => seatLabel(state, i)).join('、') + '（魅 DC 12，一场一次）' });
+  }
   list.push({ id: 'combat-defend', label: '摆防御，稳住这一轮' });
-  if (isDown(mate)) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
+  if (isDown(mate) && !hostile.length) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
   list.push({ id: 'combat-flee', label: '脱身逃走' });
+  if ((player.inventory ?? []).some(name => state.itemMeta?.[name]?.activeUse === true)) list.push({ id: 'combat-use-anchor', label: '撕开清醒锚点（离线静默）' });
   for (const item of list) item.payload = { type: 'text', label: '补充一句（可省）' };
   return [...list, ...tail];
 }
@@ -2115,9 +2302,15 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
       const note = typeof add.note === 'string' ? add.note.trim().slice(0, 60) : '';
       const rounds = Number(add.rounds);
       const until = Number.isFinite(rounds) && rounds > 0 ? state.round + rounds : null;
-      player.status = player.status.filter(item => item.name !== name);
-      player.status.push({ name, kind, note, until });
-      log.push(`${player.name} 得了${kind === 'buff' ? '增益' : '减益'}「${name}」`);
+      const blocker = kind === 'debuff' ? anchorInInventory(state, player) : null;
+      if (blocker && isInterferenceStatus(state, blocker, { name, note })) {
+        takeFromInventory(player, blocker);
+        log.push('【锚点】' + player.name + ' 的' + blocker + '替他挡了一下「' + name + '」——贴片用掉了');
+      } else {
+        player.status = player.status.filter(item => item.name !== name);
+        player.status.push({ name, kind, note, until });
+        log.push(`${player.name} 得了${kind === 'buff' ? '增益' : '减益'}「${name}」`);
+      }
     }
     if (typeof entry?.remove === 'string' && entry.remove.trim()) {
       const name = entry.remove.trim();
@@ -2137,6 +2330,33 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     } else if (entry?.reset === true || entry?.text === '') {
       delete state.outfits[player.role];
       log.push(player.name + ' 换回了世界包给的那身');
+    }
+  }
+  if (gm.betray && typeof gm.betray === 'object') {
+    const seat = resolveSeat(state, gm.betray.seat);
+    if (seat != null) {
+      state.betrayedSeats ??= [];
+      if (!state.betrayedSeats.includes(seat)) {
+        state.betrayedSeats.push(seat);
+        const reason = String(gm.betray.reason ?? '').trim().slice(0, 60);
+        log.push('【反水】' + seatLabel(state, seat) + ' 转向了对立' + (reason ? '（' + reason + '）' : ''));
+      }
+    }
+  }
+  if (gm.tempt && typeof gm.tempt === 'object') {
+    const seat = resolveSeat(state, gm.tempt.seat);
+    const offer = String(gm.tempt.offer ?? '').trim().slice(0, 120);
+    const words = String(gm.tempt.text ?? '').trim().slice(0, 400);
+    if (seat != null && (offer || words)) {
+      const target = state.players[seat];
+      const body = [offer && ('条件：' + offer), words].filter(Boolean).join('\n');
+      state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq ?? 0, title: '招揽', text: '【' + seatLabel(state, seat) + '】' + body }];
+      log.push('【招揽】' + seatLabel(state, seat) + ' 收到一条通告' + (offer ? '：' + offer.slice(0, 40) : ''));
+      const anchor = target ? anchorInInventory(state, target) : null;
+      if (anchor) {
+        takeFromInventory(target, anchor);
+        log.push('【锚点】' + target.name + ' 的' + anchor + '挂断了那条通告——贴片用掉了');
+      }
     }
   }
   // 本轮先判定，再成长。问裁判和主动收尾不消耗回合。
@@ -2282,7 +2502,8 @@ async function finishGame(state, events, gm = {}) {
   state.readyToEnd = false;
   state.readyReason = '';
   const sc = scenarioFor(state);
-  state.endTone = sc.ends?.some(e => e.tone === gm.endTone) ? gm.endTone : '';
+  const tone = String(gm.endTone ?? '').trim();
+  state.endTone = tone === '背叛' || sc.ends?.some(e => e.tone === tone) ? tone : '';
   state.summary = teamSummary(state, gm.highlight);
   await saveLegacy(state, gm, events);
 }
@@ -2666,6 +2887,7 @@ export function view(state) {
       combat: state.combat && (state.combat.mobs ?? []).some(m => m.hp > 0)
         ? { mobs: state.combat.mobs.filter(m => m.hp > 0).map(m => ({ uid: m.uid, name: m.name, hp: m.hp, maxHp: m.maxHp, ac: m.ac })) }
         : null,
+      betrayedSeats: [...hostileSeats(state)],
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
       artKey: bindArt(state).artKey,

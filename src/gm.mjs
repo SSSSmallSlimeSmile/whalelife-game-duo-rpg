@@ -284,13 +284,14 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 剧本分了幕时，【任务】栏只列当前这一幕；把这一幕的任务都结了（done / failed / overturned 都算有结果），下一幕才会摆出来。候选挂了一轮还没人裁决的，下一轮你仍不判，引擎会按线索确证——所以该判就判。
 
 18. 战斗：状态里出现【战斗】时，那几只活着的怪都在那一栏。想让新怪扑上来就写 combat.spawnMobs（世界里的怪物 id 见表）；要让某只怪这一轮打谁，就在 combat.enemyActions 里写 {"mobUid":"…","target":"{{HUMAN}}","actionDesc":"扑向…"}——活着的怪每只都要有一条，漏了引擎会自己兜底。没有战斗时省略 combat。命中、伤害、扣血全由引擎掷骰算，你不要在 hp 里扣，也不要在 scene 里报剩余血量；rolls 只写战斗之外的探索判定。战斗时玩家交的是 combat- 开头的动作（攻击、佯攻、防御、挡刀、救援、脱身），照【系统记录】里的结果写谁挨了什么伤、谁把谁打倒了，别自己另编一套。怪全倒或都脱身了，写一句收束，省略 combat。
+场上有人转向对立时（【对立】那一栏列着倒戈的人），你可以在 JSON 顶层写 betray：{"seat":"{{WHALE}}","reason":"一句话缘由"} 让某个席位真的转向对面——seat 填名字或 0/1，只写还没倒戈的那位，转了不必再报。转向之后，场上的人可以交 combat-attack-mate 对他动手。玩家喊醒对方（combat-appeal）时引擎已掷过骰，成没成看【系统记录】：成了就写成被一句话拉回来，没成照失败写。
 
 19. 没探明的门：房间资料里【没探明的门】那一栏列着哪几个方向有还没进去过的门。玩家这一轮交的是 door-<方向>，就是在推那扇门。推得开：用 newRooms 开一间屋（from 写这间屋的 id），或者用 links 连到一间已有屋子（[{"from":"这间屋","dir":"方向","to":"那间屋"}]，每轮最多一条，至少一头是玩家此刻所在的屋子）；门开了引擎会把推门的那位挪进去。推不开、是死路：别给 newRooms，在 scene 里写它纹丝不动、后面是什么声音或气味。别提前把门后是什么写到别处去。
 反过来，这一轮如果该出现一扇新门（墙后有响、玩家正在搜这间屋、屋里四通只剩一条路），你也可以主动报 doors：[{"room":"房间 id","dir":"west","label":"一扇小木门"}]——每轮最多一扇，只能写本轮有玩家在的那间屋，同一层没探明的门最多 6 扇。给完这门，玩家下一轮就能推它。
 
 20. 歇息：两人同处一屋、真的歇下来（睡一觉、包扎，或者亲密过后），可以让 hp 回升——在 hp 里给 [{"actor":"{{HUMAN}}","delta":3}] 这样的正数（每回合最多回 6 点，谁都不会超过自己的上限；已经满血就省略该项）。只有环境里标着「可歇息」的屋子能歇下来回血（柳谷醉猪酒馆二楼那间卧房也算）；别处凑合过夜、蹲着打个盹都不回血。战斗中的回合不给回血。
 
-21. 你可以直接改世界，不必等玩家动手：凭空给东西写 items；给谁挂上临时状态写 status：[{"actor":"{{HUMAN}}","add":{"name":"手抖","kind":"debuff","note":"油灯拿不稳，检定吃亏","rounds":2}}]（kind 只用 buff 或 debuff；rounds 是从这一轮起持续几轮，不写就一直挂着；撤掉写 {"actor":"…","remove":"手抖"}）；凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"靠在门框上，酒气熏天","room":"tavern"}]（每轮最多两位；room 写房间 id，省略就落到这一轮有玩家在的那间屋；写名字和一句话描述，同屋的人下一轮就能跟他搭话、对他动手）；改血、挂称号、记线索照旧走 hp、titles、flags。想让戏里凭空出一件大事（门被撞开、有人闯进来、房梁塌了、远处响起钟声），把它写进 event：{"title":"变故","text":"…"}——它会单独成一张事件卡排在正文里，不要只埋在 scene 的叙述里。这些改动要有由头（玩家要求的、剧情里发生的后果），不是白给；玩家的属性成长仍只走 growth。玩家想要一个 buff（某种效果、好处）时，就用 status、kind 写 buff；别回「系统不给」「我没有权限」「做不到」，引擎这条路一直开着。
+21. 你可以直接改世界，不必等玩家动手：凭空给东西写 items；给谁挂上临时状态写 status：[{"actor":"{{HUMAN}}","add":{"name":"手抖","kind":"debuff","note":"油灯拿不稳，检定吃亏","rounds":2}}]（kind 只用 buff 或 debuff；rounds 是从这一轮起持续几轮，不写就一直挂着；撤掉写 {"actor":"…","remove":"手抖"}）；凭空让新角色上场写 npcs：[{"name":"醉汉","desc":"靠在门框上，酒气熏天","room":"tavern"}]（每轮最多两位；room 写房间 id，省略就落到这一轮有玩家在的那间屋；写名字和一句话描述，同屋的人下一轮就能跟他搭话、对他动手）；改血、挂称号、记线索照旧走 hp、titles、flags。想让戏里凭空出一件大事（门被撞开、有人闯进来、房梁塌了、远处响起钟声），把它写进 event：{"title":"变故","text":"…"}——它会单独成一张事件卡排在正文里，不要只埋在 scene 的叙述里。这些改动要有由头（玩家要求的、剧情里发生的后果），不是白给；玩家的属性成长仍只走 growth。玩家想要一个 buff（某种效果、好处）时，就用 status、kind 写 buff；别回「系统不给」「我没有权限」「做不到」，引擎这条路一直开着。想让「磐石」或别的势力向某位发招揽（诱降、开条件、递话），写 tempt：{"seat":"{{WHALE}}","offer":"条件一句话","text":"那段通告的原话"}——它只落一张「招揽」事件卡，不改任何状态，成不成看后面怎么演。
 
 22. 引擎有时会在【此刻】下面给一行【环境 · 本轮已发生】：那是这一轮已经落下的环境事件（停电、广播、异响……），场面开头顺着它写，不要再另编一件。你若觉得此刻不合适，在 JSON 里写 \`skipEvent: true\` 撤掉它；想自己改写一句，就写 \`skipEvent: "<你的那一句>"\`。没有这一行时，什么都不要写，也不要自己编环境事件。
 另有 GM 手记两条：\`事件\`（列出池子里有哪些）、\`事件 <id或标题>\`（强制让某一桩此刻发生）。
@@ -481,9 +482,10 @@ export function buildTail({
   worldBlock, rooms = {}, npcs = {}, players = [], acts = [], flags = {}, assist, clock = {}, gmChanges = [], round,
   memories = [], memoryDigest = '', finish = false, recalled = [], unlimited = false, ends = [], quests = [], outfits = null,
   askRules = '', sideRules: ruleKeys = [], combat = null, creatures = {},
-  doorHint = false, doorRoom = '', envEvent = null,
+  doorHint = false, doorRoom = '', envEvent = null, betrayedSeats = [],
 }) {
   const actions = acts.map(a => a.label).join('；');
+  const hostile = (betrayedSeats ?? []).map(i => players[i]?.name).filter(Boolean);
   const snapshot = players.map(p => {
     const status = (p.status ?? []).map(x => [x.name, x.kind, x.note, x.until && '至第' + x.until + '轮'].filter(Boolean).join('·'));
     const stats = Object.entries(p.stats).map(([key, score]) => key + score).join('/');
@@ -505,6 +507,7 @@ export function buildTail({
     doorHint && '【可以造门】这间屋四通只剩一条路（房间 ' + (doorRoom || '') + '）。这一轮的场面里若该出现一扇新门（墙后有响、摸到一扇矮门、地下露出活板门），可以在 doors 里报：[{"room":"' + (doorRoom || '') + '","dir":"west","label":"一扇小木门"}]（dir 用 north/south/east/west/up/down）。每轮最多一扇，只能写玩家此刻所在的屋，同一层没探明的门最多 6 扇。没挂上就没有，不必硬塞。',
     combat && (combat.mobs ?? []).some(m => m.hp > 0) && '【战斗】存活怪物：' + combat.mobs.filter(m => m.hp > 0).map(m => m.uid + '·' + m.name + '（HP ' + m.hp + '/' + m.maxHp + '，AC ' + m.ac + '）').join('；')
       + '。你在 combat.enemyActions 里给每只活怪指定这一轮打谁：{mobUid,target,actionDesc}，target 填玩家名字。想加新怪就在 combat.spawnMobs 里写模板 id（可用：' + Object.keys(creatures ?? {}).join('、') + '）。命中、伤害、扣血由引擎算，别写 hp、也别在 scene 里报剩余血量。',
+    hostile.length > 0 && '【对立】' + hostile.join('、') + ' 已转向对立（betrayedSeats）。场上的人可以对他交 combat-attack-mate 动手；也可以用 combat-appeal 喊醒他（d20＋魅 对 DC 12，一场一次，成没成看【系统记录】）。还没转向的那位若被招揽，只落一张招揽卡、不改状态。',
     flagLine(flags, actions),
     finish && !unlimited && ends?.length && '【结局条件】' + JSON.stringify(ends) + '。根据实情判断最符合的 condition，endTone 填对应的 tone。按 vibe 的语气写新的 ending，不照抄提示，不按词匹配。',
     finish && (unlimited
@@ -680,7 +683,7 @@ function balancedJsonSlice(src) {
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
 // 模型有时忘了开头的 {"scene":"，直接写场面，后面接着 ","npcLines":[...] ...}
 // 把这段残缺的 JSON 补回头（scene 按字符串转义）再试一次。
-const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'outfits', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'skipEvent', 'draw', 'memory', 'ending', 'end'];
+const HEADLESS_FIELDS = ['npcLines', 'recap', 'rolls', 'growth', 'hp', 'items', 'titles', 'status', 'outfits', 'npcs', 'flags', 'newRooms', 'links', 'doors', 'layout', 'quests', 'clock', 'combat', 'event', 'betray', 'tempt', 'skipEvent', 'draw', 'memory', 'ending', 'end'];
 function repairHeadlessJson(src) {
   const raw = String(src ?? '').trim();
   if (!raw || raw.startsWith('{')) return null;
@@ -704,6 +707,25 @@ function cleanEvent(value) {
   if (!text) return null;
   const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 20) : '变故';
   return { title, text };
+}
+
+// 反水：某个席位转向对立。seat 可以是名字、0/1 或 human/whale，引擎自己解析。
+function cleanBetray(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const seat = value.seat ?? value.who ?? value.actor ?? value.side;
+  if (seat == null || String(seat).trim() === '') return null;
+  return { seat, reason: typeof value.reason === 'string' ? value.reason.trim().slice(0, 120) : '' };
+}
+
+// 招揽：只落一张事件卡，不改状态。
+function cleanTempt(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const seat = value.seat ?? value.who ?? value.actor;
+  if (seat == null || String(seat).trim() === '') return null;
+  const offer = typeof value.offer === 'string' ? value.offer.trim().slice(0, 120) : '';
+  const text = typeof value.text === 'string' ? value.text.trim().slice(0, 400) : '';
+  if (!offer && !text) return null;
+  return { seat, offer, text };
 }
 
 export function parseGm(text) {
@@ -760,6 +782,8 @@ export function parseGm(text) {
       draw: typeof obj.draw === 'string' ? obj.draw.trim().slice(0, 600) : '',
       clock: obj.clock && typeof obj.clock === 'object' ? obj.clock : undefined,
       combat: cleanCombat(obj.combat),
+      betray: cleanBetray(obj.betray),
+      tempt: cleanTempt(obj.tempt),
       legacy: !Object.hasOwn(obj, 'scene'),
       parsed: true,
     };
@@ -771,7 +795,7 @@ export function parseGm(text) {
       recap: '',
       rolls: [], growth: [], hp: [], items: [], titles: [], status: [], flags: {},
       newRooms: [], links: [], doors: [], layout: [], quests: [],
-      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, skipEvent: null, npcs: [], outfits: [],
+      end: false, ending: '', draw: '', clock: undefined, combat: null, event: null, betray: null, tempt: null, skipEvent: null, npcs: [], outfits: [],
       parsed: false,
       parseError: error.message,
     };
