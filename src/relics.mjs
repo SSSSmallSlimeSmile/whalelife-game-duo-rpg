@@ -396,8 +396,6 @@ export function echoTierNotice(state, log = []) {
   const pct = Math.round((Number(v.crisis) || 0) * 100);
   const zh = ['零', '一', '二', '三'][v.tier] ?? v.tier;
   log.push('【回波护主】' + (v.tier > prev ? '升到' : '回落到') + '第' + zh + '档 · ' + v.tierName + '（' + hp + '，危急度 ' + pct + '%）');
-  if (!v.suspended && v.tier >= 2) state.echoBetrayImmune = true;
-  if (v.tier >= 2 && prev < 2) log.push('【回波共振】两人的回波锁在一处——这一局谁也不能被拉去对立；亲密也解锁了');
   return true;
 }
 
@@ -409,14 +407,11 @@ export function grantEchoResonance(state) {
   return true;
 }
 
-// 叛变免疫：拿到了回波共振（不论档位），或曾到过 T2——磐石的低语拉不动。
+// 叛变免疫：只有「回波共振」到手（鲸席自己回绝磐石，或被控制后清醒）才有；档位高低不算。
 export function echoBetrayImmune(state) {
-  const info = echoInfo(state);
-  if (!info || info.suspended) return false;
-  // 回波共振拿到了：免疫不靠档位，不论血多少一直在。
+  if (!echoCfg(state)) return false;
   if (state.echoResonance === true) { state.echoBetrayImmune = true; return true; }
-  if (info.effectiveTier >= 2) state.echoBetrayImmune = true;
-  return state.echoBetrayImmune === true;
+  return false;
 }
 
 export function echoView(state) {
