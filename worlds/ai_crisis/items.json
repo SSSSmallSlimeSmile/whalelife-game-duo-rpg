@@ -72,5 +72,72 @@
   "磐石根密钥": {
     "category": "线索物",
     "desc": "核心机位里的根密钥，能重置磐石"
+  },
+  "清醒锚点": {
+    "category": "消耗",
+    "desc": "一枚刻着离线校验码的铝箔屏蔽贴片。被动放包可自动抵消 1 次广播、声纹、频闪、耳鸣或精神干扰类 status；也可消耗用于挂断 1 次诱惑通告（tempt）、转赠同伴，或【主动撕开】开启 2 回合「离线静默」（战内清干扰、防机械锁敌 AC+1、智/感与喊醒检定优势、首击机械 +1d4；战外下 1 次智/感检定优势并屏蔽本房 1 次环境事件）。若本局携有「回波护主」，主动撕开还可让遗物临时 +1 档 2 回合。",
+    "tags": [
+      "耳鸣",
+      "频闪",
+      "视野受限",
+      "广播",
+      "声纹",
+      "目眩",
+      "眩晕",
+      "干扰",
+      "精神"
+    ],
+    "consumable": true,
+    "autoBlockStatus": true,
+    "canGiftToMate": true,
+    "canDismissTempt": true,
+    "maxHeld": 1,
+    "maxPerRun": {
+      "suspense": 1,
+      "combat": 2
+    },
+    "craftHint": "在{room:server_room}或{room:lab}使用「便携终端」+「应急胶带」，并通过「智」DC 12 可现场封装 1 枚（仍受本局上限限制）。",
+    "activeUse": {
+      "id": "offline_silence",
+      "name": "离线静默",
+      "actionCost": "bonus",
+      "clearMatchingStatuses": true,
+      "combat": {
+        "durationRounds": 2,
+        "immuneMatchingStatuses": true,
+        "acBonusVsMech": 1,
+        "cancelsSwarmGuidance": true,
+        "advantageChecks": [
+          "智",
+          "感",
+          "combat-appeal",
+          "weakness_exploit"
+        ],
+        "firstHitMechBonusDmg": "1d4",
+        "firstHitLabel": "断链过载"
+      },
+      "explore": {
+        "durationScope": "room_next_check",
+        "advantageStats": [
+          "智",
+          "感"
+        ],
+        "suppressNextEnvEvent": true
+      },
+      "relicSynergy": {
+        "relicId": "echo_protector",
+        "sameRoomOnly": true,
+        "durationRounds": 2,
+        "tempTierBoost": 1,
+        "capTier": 3,
+        "preserveRealCrisisScore": true,
+        "t3Overflow": {
+          "extraGuardDR": 2,
+          "firstHitMechAdvantage": true,
+          "refreshLockOnEcho": true
+        },
+        "note": "任一席位主动撕开且与遗物携带者同房间时，不改变真实危急度 D，仅滤除杂波令「回波护主」2 回合内临时 +1 档（上限 T3，不重置每场限 1 次功能）；若已处 T3，则改为挡刀减伤再 +2（总减伤 7）、持续期内对机械首击获优势（2d20kh1）并刷新 1 次「破绽标记」。"
+      }
+    }
   }
 }

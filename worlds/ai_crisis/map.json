@@ -97,7 +97,8 @@
         "对讲机"
       ],
       "exits": {
-        "west": "lobby"
+        "west": "lobby",
+        "south": "rest_room"
       },
       "spots": [
         {
@@ -253,6 +254,26 @@
         210
       ],
       "z": 0
+    },
+    "rest_room": {
+      "name": "值班休息室",
+      "description": "保安和夜班的人轮流歇脚的小隔间。一张上下铺，一张折叠行军床，铁皮更衣柜靠墙，矮桌上放着半壶凉透的茶和一盏小台灯。门能从里头闩上，是这栋楼里唯一还像有人住过的地方。",
+      "tags": ["上下铺", "行军床", "更衣柜", "小台灯", "可歇息"],
+      "exits": { "north": "guard_room" },
+      "spots": [
+        { "id": "bunk", "name": "上下铺", "dir": "w", "note": "下铺的被子团成一团，像是有人半夜起身走了" },
+        { "id": "camp_bed", "name": "折叠行军床", "dir": "e", "note": "床腿的漆磨掉了，床头压着一本卷了边的值班手册" },
+        { "id": "locker2", "name": "更衣柜", "dir": "n", "note": "柜门上挂着两把钥匙，第三把不知道去哪了" }
+      ],
+      "art": [
+        "A small cramped night-shift rest room opening off a security office in a near-future automated factory building",
+        "a bunk bed with a crumpled blanket, a narrow folding camp bed, a row of dented metal lockers, and a low table with a cooling pot of tea and a small desk lamp",
+        "one warm dim desk lamp glowing while cold blue light leaks in from the doorway, the rest of the room in shadow"
+      ],
+      "light": "warm dim desk lamp with cold blue spill leaking in from the doorway",
+      "pos": [730, 615],
+      "z": 0,
+      "rest": "sleep"
     }
   }
 }

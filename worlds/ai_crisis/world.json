@@ -124,5 +124,194 @@
         "guard_room"
       ]
     }
-  ]
+  ],
+  "art": {
+    "style": "anireal",
+    "lighting": "auto",
+    "steps": 30,
+    "cfg": 4.5,
+    "modelHint": "anima-aesthetic-v1.1.safetensors",
+    "sampler": "er_sde",
+    "scheduler": "beta",
+    "loras": [
+      "anima-highres-aesthetic-boost ×0.8",
+      "ANIFR_V1.2_Pb"
+    ]
+  },
+  "relics": {
+    "echo_protector": {
+      "name": "回波护主",
+      "desc": "在某次差点站到对立面、又亲手把彼此拉回来的结局里留存下来的残片。冷蓝校验纹平时安静暗着；一旦同伴陷入危局，它不再只是发烫，而会主动替彼此抢下破绽、偏转致命重击，甚至在归零那一瞬强行回滚半秒。",
+      "requiresTwoPlayers": true,
+      "defaultCarrier": "whale",
+      "protectedSeatPriority": "human",
+      "suspendWhenEitherSeatHostile": {
+        "enabled": true,
+        "keepMemoryPassive": true,
+        "note": "任一席位处于 hostile/betrayedSeats 时，暂停 T0-T3 战斗护佑与进攻功能；仅保留 memoryPassive（combat-appeal +2 与额外 1 次机会），防止反水后遗物反过来帮着打队友。"
+      },
+      "unlockRule": {
+        "requirePreviousHandshakeOrBetrayal": true,
+        "requireReconciledAtEnd": true,
+        "requireEndTone": "成",
+        "persistScope": "world:ai_crisis"
+      },
+      "unlockHint": "在「深环智造园」任一剧本中曾接过握手或短暂反水，和解后以「成」结局通关。",
+      "crisisFormula": {
+        "expr": "min(1, 0.70 * protectedLoss + 0.30 * carrierLoss + 0.10 * min(2, protectedDebuffs) + 0.05 * min(2, carrierDebuffs))",
+        "protectedWeight": 0.7,
+        "carrierWeight": 0.3,
+        "protectedDebuffWeight": 0.1,
+        "carrierDebuffWeight": 0.05,
+        "debuffCountCapPerSeat": 2,
+        "lossRule": "1 - clamp(hp / maxHp, 0, 1); downed 视为 1.0",
+        "awakenRule": "按最高满足档位取用；任一满足「被护席 HP 比例阈值」或「危急度 D 阈值」即升档"
+      },
+      "tiers": [
+        {
+          "tier": 0,
+          "name": "静默待机",
+          "condition": "被护席 HP > 55% 且 D < 0.30",
+          "attackBonus": 0,
+          "guardBonus": 0,
+          "guardDR": 3,
+          "mechBonusDmg": null,
+          "functions": [
+            {
+              "id": "harmonic_warning",
+              "name": "同频预警",
+              "scope": "explore_or_precombat",
+              "effect": "进入 server_room / control_room 或接触 mimic_terminal 时先于爆音发出冷蓝轻响：识破伪装与先手检定 +2。"
+            }
+          ]
+        },
+        {
+          "tier": 1,
+          "name": "半血初醒",
+          "condition": "被护席 HP <= 55% 或 D >= 0.30",
+          "attackBonus": 1,
+          "guardBonus": 1,
+          "guardDR": 3,
+          "mechBonusDmg": "1d6",
+          "functions": [
+            {
+              "id": "lock_on_echo",
+              "name": "破绽标记",
+              "scope": "combat_per_hit",
+              "effect": "携带者命中机械单位后留下校验光：被护席下次攻击该目标命中 +2（不叠层，命中后消耗）。"
+            },
+            {
+              "id": "interference_share",
+              "name": "干扰分担",
+              "scope": "combat_once",
+              "effect": "每场战斗 1 次，被护席即将获得广播/耳鸣/频闪/失衡等干扰 status 时，残片代为吸收（免挂 status，仅描写轻微发麻）。"
+            }
+          ]
+        },
+        {
+          "tier": 2,
+          "name": "回波共振",
+          "condition": "被护席 HP <= 40% 或 D >= 0.45",
+          "attackBonus": 2,
+          "guardBonus": 2,
+          "guardDR": 4,
+          "mechBonusDmg": "1d8",
+          "functions": [
+            {
+              "id": "emergency_aegis",
+              "name": "紧急偏转盾",
+              "scope": "combat_once",
+              "protectedShield": 4,
+              "carrierShield": 2,
+              "effect": "每场战斗 1 次，首次进入 T2（或开战即 >=T2）时立即为被护席 +4、携带席 +2 临时护盾（战后消散）。"
+            },
+            {
+              "id": "auto_intercept",
+              "name": "自动代护拦截",
+              "scope": "combat_once",
+              "triggerProtectedHpRatioOrBelow": 0.35,
+              "minReduce": 4,
+              "reduceRatio": 0.5,
+              "effect": "每场战斗 1 次，被护席即将承受会将其压至 <=35% HP 或倒地的重击时，不占动作自动拦截减伤 max(4, ceil(dmg * 0.5))。"
+            },
+            {
+              "id": "pulse_disrupt",
+              "name": "频率扰断",
+              "scope": "combat_once",
+              "effect": "每场战斗 1 次，携带者命中机械单位时附带 1 回合「失衡」（该单位下次攻击劣势 2d20kl1）。"
+            }
+          ]
+        },
+        {
+          "tier": 3,
+          "name": "绝境超频",
+          "condition": "被护席倒地 / HP <= 25% 或 D >= 0.62",
+          "attackBonus": 3,
+          "guardBonus": 3,
+          "guardDR": 5,
+          "mechBonusDmg": "1d10+2",
+          "rescueAdvantage": true,
+          "rescueHealBonus": 3,
+          "protectedFleeBonus": 2,
+          "functions": [
+            {
+              "id": "last_chance_rollback",
+              "name": "一线回滚",
+              "scope": "combat_once",
+              "surviveHp": 1,
+              "grantShield": 4,
+              "applyAttackerImbalancedRounds": 1,
+              "effect": "每场战斗 1 次，被护席 HP 归零将要倒地且携带者未倒地时，强行锁在 1 HP、附加 +4 临时护盾，并令攻击者陷入 1 回合「失衡」。"
+            },
+            {
+              "id": "core_short_circuit",
+              "name": "核心短路",
+              "scope": "combat_once",
+              "skipEnemyAttackTurns": 1,
+              "effect": "每场战斗 1 次，携带者命中机械单位时令其强制过载，跳过下 1 回合攻击（core_guard 亦生效）。"
+            },
+            {
+              "id": "rescue_surge",
+              "name": "疾速拉起",
+              "scope": "combat_passive",
+              "effect": "对倒地同伴执行 combat-rescue 获得优势（2d20kh1），拉起时额外多恢复 +3 HP。"
+            },
+            {
+              "id": "escape_cover",
+              "name": "同盟免逃罚",
+              "scope": "combat_passive",
+              "effect": "被护席带伤执行 combat-flee 时脱身检定 +2。"
+            }
+          ]
+        }
+      ],
+      "memoryPassive": {
+        "appealBonus": 2,
+        "extraAppealAttemptOnFail": 1,
+        "flavorRooms": [
+          "server_room",
+          "control_room"
+        ],
+        "flavorNote": "进入机房或主控室直面核心守护体时，遗物校验纹会轻微发烫并响起低频蜂鸣（纯氛围，同频预警数值见 T0）。"
+      },
+      "synergyWithItems": {
+        "清醒锚点": {
+          "trigger": "activeUse:offline_silence",
+          "sameRoomOnly": true,
+          "tempTierBoost": 1,
+          "durationRounds": 2,
+          "capTier": 3,
+          "preserveRealCrisisScore": true,
+          "noDoubleStack": true,
+          "noRefreshOncePerCombatFlags": true,
+          "t3Overflow": {
+            "extraGuardDR": 2,
+            "firstHitMechAdvantage": true,
+            "refreshLockOnEcho": true
+          },
+          "flavorNote": "撕开的铝箔屏蔽频段替残片滤掉了磐石杂波，原本暗着的冷蓝校验纹骤然提亮一档。"
+        }
+      }
+    }
+  }
 }
