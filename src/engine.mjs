@@ -2023,6 +2023,13 @@ function combatOnlyActions(state, player) {
   if (isDown(mate) && !hostile.length) list.push({ id: 'combat-rescue', label: '拉起倒地的同伴' });
   list.push({ id: 'combat-flee', label: '脱身逃走' });
   if ((player.inventory ?? []).some(name => state.itemMeta?.[name]?.activeUse === true)) list.push({ id: 'combat-use-anchor', label: '撕开清醒锚点（离线静默）' });
+  if (player.role === 'whale' && state.tempt && state.tempt.seat === state.current && !state.tempt.answered) {
+    list.push({ id: 'echo-refuse', label: '回绝磐石（把话甩回去）' });
+    list.push({ id: 'echo-accept', label: '应下磐石（先接话头，不翻脸）' });
+  }
+  if (player.role === 'whale' && hostileSeats(state).includes(state.current)) {
+    list.push({ id: 'echo-comeback', label: '自己回头（走回同伴那边）' });
+  }
   for (const item of list) item.payload = { type: 'text', label: '补充一句（可省）' };
   return [...list, ...tail];
 }
@@ -2062,6 +2069,16 @@ export function legalActions(state) {
     const cool = state.round - Number(state.intimateRound ?? -99) >= 2;
     if (mate && echoBetrayImmune(state) && !isDown(mate) && !isDown(player) && cool) {
       list.push({ id: 'intimate', label: '与' + mate.name + '亲近（回血 · 得「餍足」）' });
+    }
+  }
+  {
+    const t = state.tempt;
+    if (player.role === 'whale' && t && t.seat === state.current && !t.answered) {
+      list.push({ id: 'echo-refuse', label: '回绝磐石（把话甩回去）' });
+      list.push({ id: 'echo-accept', label: '应下磐石（先接话头，不翻脸）' });
+    }
+    if (player.role === 'whale' && hostileSeats(state).includes(state.current)) {
+      list.push({ id: 'echo-comeback', label: '自己回头（走回同伴那边）' });
     }
   }
   if ((room.spots ?? []).some(spot => spot?.id && spot.id !== player.spot)) {
@@ -2445,14 +2462,22 @@ function applyGmEffects(state, gm, log, assist = null, settle = true) {
     const words = String(gm.tempt.text ?? '').trim().slice(0, 400);
     if (seat != null && (offer || words)) {
       const target = state.players[seat];
-      const body = [offer && ('条件：' + offer), words].filter(Boolean).join('\n');
-      state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq ?? 0, title: '招揽', text: '【' + seatLabel(state, seat) + '】' + body }];
       state.hadHandshakeOrBetrayal = true;
-      log.push('【招揽】' + seatLabel(state, seat) + ' 收到一条通告' + (offer ? '：' + offer.slice(0, 40) : ''));
-      const anchor = target ? anchorInInventory(state, target) : null;
-      if (anchor) {
-        takeFromInventory(target, anchor);
-        log.push('【锚点】' + target.name + ' 的' + anchor + '挂断了那条通告——贴片用掉了');
+      if (echoBetrayImmune(state)) {
+        // 回波共振在手：招揽照旧发来，但被引擎拦下——卡还在，内容滤成杂音。
+        state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq ?? 0, title: '招揽', text: '【' + seatLabel(state, seat) + '】一段广播撞在回波上，被滤成一片沙沙声——听不清它说了什么。' }];
+        state.tempt = { seat, round: state.round, offer: '', text: '', answered: 'blocked', blocked: true };
+        log.push('【招揽】磐石往 ' + seatLabel(state, seat) + ' 递来一段广播——回波共振把它拦下，滤成了杂音');
+      } else {
+        const body = [offer && ('条件：' + offer), words].filter(Boolean).join('\n');
+        state.eventCards = [...(state.eventCards ?? []), { round: state.round, seq: state.seq ?? 0, title: '招揽', text: '【' + seatLabel(state, seat) + '】' + body }];
+        state.tempt = { seat, round: state.round, offer, text: words, answered: null, blocked: false };
+        log.push('【招揽】' + seatLabel(state, seat) + ' 收到一条通告' + (offer ? '：' + offer.slice(0, 40) : ''));
+        const anchor = target ? anchorInInventory(state, target) : null;
+        if (anchor) {
+          takeFromInventory(target, anchor);
+          log.push('【锚点】' + target.name + ' 的' + anchor + '挂断了那条通告——贴片用掉了');
+        }
       }
     }
   }
@@ -2833,6 +2858,28 @@ export async function act(previous, actionId, payload) {
     events.push('【亲密】' + player.name + ' 与 ' + mate.name + ' 亲近——' + gains.join('、') + '，两人都得「餍足」（3 轮）');
   }
 
+  if (normalized === 'echo-refuse') {
+    const t = state.tempt;
+    if (!t || t.seat !== seat || t.answered) throw Error('这会儿没有要回绝的招揽。');
+    t.answered = 'refused';
+    const got = grantEchoResonance(state);
+    events.push('【回绝】' + player.name + ' 把磐石那套话甩了回去' + (got ? '——回波共振到手：这一局谁也不能被拉去对立，亲密也解锁了（档位仍随健康度走，不锁）' : ''));
+  }
+
+  if (normalized === 'echo-accept') {
+    const t = state.tempt;
+    if (!t || t.seat !== seat || t.answered) throw Error('这会儿没有要应下的招揽。');
+    t.answered = 'accepted';
+    events.push('【应下】' + player.name + ' 应下了磐石的话头——还没转向对立，要不要动手由 ' + player.name + ' 自己定');
+  }
+
+  if (normalized === 'echo-comeback') {
+    if (!hostileSeats(state).includes(seat)) throw Error('这会儿没有转向对立，谈不上回头。');
+    state.betrayedSeats = hostileSeats(state).filter(i => i !== seat);
+    const got = grantEchoResonance(state);
+    events.push('【自己回来】' + player.name + ' 自己走回了同伴那边' + (got ? '——回波共振到手：这一局谁也不能被拉去对立，亲密也解锁了（档位仍随健康度走，不锁）' : ''));
+  }
+
   if (rawId.startsWith('act-')) {
     const target = rawId.startsWith('act-npc-')
       ? npcsOf(state)[rawId.slice('act-npc-'.length)]
@@ -3013,6 +3060,7 @@ export function view(state) {
         ? { mobs: state.combat.mobs.filter(m => m.hp > 0).map(m => ({ uid: m.uid, name: m.name, hp: m.hp, maxHp: m.maxHp, ac: m.ac })) }
         : null,
       betrayedSeats: [...hostileSeats(state)],
+      tempt: state.tempt ? { ...state.tempt } : null,
       relic: echoView(state),
       ending: state.ending,
       artPrompt: state.artPrompt ?? '',
@@ -3065,6 +3113,15 @@ export function modelView(desk, { seat = desk.current, mode = 'turn' } = {}) {
     已知线索: desk.board?.flags ?? {},
     出口: desk.board?.room?.exits?.map(e => `${e.label}→${e.toName}`),
     同屋的人: (desk.board?.npcsHere ?? []).map(n => n.name),
+    磐石的招揽: desk.board?.tempt && desk.board.tempt.seat === seat
+      ? (desk.board.tempt.blocked
+        ? '磐石刚才想对你说话——回波共振把那一段滤成了沙沙的杂音，你什么都没听清。'
+        : desk.board.tempt.answered === 'accepted'
+          ? '你应下了磐石的话头（还没转向对立，要不要动手由你自己定）。'
+          : desk.board.tempt.answered === 'refused'
+            ? '你回绝了磐石。'
+            : { 条件: desk.board.tempt.offer, 原话: desk.board.tempt.text, 你能选: '交 echo-refuse 回绝它（回波共振到手、从此免疫对立），或交 echo-accept 应下它（只接话头、不立刻翻脸），也可以什么都不做。' })
+      : undefined,
     战斗: desk.board?.combat ? { 怪: desk.board.combat.mobs.map(m => m.uid + ' ' + m.name + ' HP ' + m.hp + '/' + m.maxHp + ' AC ' + m.ac), 动作: 'combat-attack-… 是打某只怪；combat-defend 防御，combat-feint 佯攻，combat-guard 挡刀，combat-rescue 救人，combat-flee 脱身' } : undefined,
     屋内分区: (desk.board?.room?.spots ?? []).map(s => s.name + (s.who?.length ? '（' + s.who.join('、') + '）' : '')),
     团队总结: desk.board?.summary ?? undefined,

@@ -187,7 +187,7 @@
         },
         {
           "tier": 1,
-          "name": "半血初醒",
+          "name": "同频共振",
           "condition": "被护席 HP <= 55% 或 D >= 0.30",
           "attackBonus": 1,
           "guardBonus": 1,
@@ -210,7 +210,7 @@
         },
         {
           "tier": 2,
-          "name": "回波共振",
+          "name": "危急共频",
           "condition": "被护席 HP <= 40% 或 D >= 0.45",
           "attackBonus": 2,
           "guardBonus": 2,
