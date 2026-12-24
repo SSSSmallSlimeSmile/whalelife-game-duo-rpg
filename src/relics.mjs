@@ -358,19 +358,23 @@ export function echoT0Bonus(state, seat, stat) {
   if (!info || info.suspended || info.effectiveTier !== 0) return 0;
   if (stat !== '智' && stat !== '感') return 0;
   const room = state.players?.[seat]?.room;
-  return room === 'server_room' || room === 'control_room' ? 2 : 0;
+  const rooms = echoCfg(state)?.t0Rooms;
+  return Array.isArray(rooms) && rooms.includes(room) ? 2 : 0;
 }
 
 // ---------- 局终解锁 ----------
 
 export async function tryUnlockEcho(state) {
-  if (state?.worldId !== 'ai_crisis') return { unlocked: false, newlyUnlocked: false };
+  const worldId = state?.worldId;
+  // 这个世界包有没有定义这份遗物：开局时记进 state.relicDefs；旧存档没有就退回看身上带没带。
+  const hasDef = Array.isArray(state?.relicDefs) ? state.relicDefs.includes(ECHO_ID) : Boolean(state?.relics?.[ECHO_ID]);
+  if (!worldId || !hasDef) return { unlocked: false, newlyUnlocked: false };
   const reconciled = (Array.isArray(state?.betrayedSeats) ? state.betrayedSeats : []).length === 0;
   const ok = Boolean(state?.hadHandshakeOrBetrayal) && reconciled && state?.endTone === '成';
   if (!ok) return { unlocked: false, newlyUnlocked: false };
   const store = await readRelicState();
-  if (!store.ai_crisis || typeof store.ai_crisis !== 'object') store.ai_crisis = { unlocked: [], meta: {} };
-  const bucket = store.ai_crisis;
+  if (!store[worldId] || typeof store[worldId] !== 'object') store[worldId] = { unlocked: [], meta: {} };
+  const bucket = store[worldId];
   if (!Array.isArray(bucket.unlocked)) bucket.unlocked = [];
   const already = bucket.unlocked.includes(ECHO_ID);
   if (!already) bucket.unlocked.push(ECHO_ID);

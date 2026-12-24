@@ -1658,6 +1658,7 @@ function startTable(lobby, game, picked, pack, draft) {
   }
   if ((seating?.carryLegacy ?? game.carryLegacy) === true) carryLegacy(state);
   // 跨局遗物：门厅勾了、世界包里有、而且真的解锁过，才深拷贝进这一局的状态。
+  state.relicDefs = Object.keys(pack.relics ?? {});
   if (draft?.relic === true && pack.relics?.[ECHO_ID] && players.length === 2 && echoUnlocked(pack.id)) {
     state.relics = { [ECHO_ID]: structuredClone(pack.relics[ECHO_ID]) };
   }
