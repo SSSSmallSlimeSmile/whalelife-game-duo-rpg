@@ -2561,7 +2561,21 @@ function questStateOf(value) {
   return table[low] ?? '';
 }
 
-export function applyQuests(state, list, clues = state.clues ?? []) {
+export // 证据词放宽：原词照旧查全文；再加「内容字重叠」——去掉虚字后过半的字在位也算对上。
+// 理由：作者写的词（被硬掰开的挡板）跟裁判落的线索（闸机挡板从内侧被撬开）字面常常对不齐。
+const EVIDENCE_STOP = /[的了着过是在有和与及被把将从对向到这那们也都就还又]/g;
+function evidenceHit(line, word) {
+  const w = String(word ?? '').trim();
+  if (!w || typeof line !== 'string') return false;
+  if (line.includes(w)) return true;
+  const chars = [...new Set(w.replace(EVIDENCE_STOP, '').replace(/[^\u3400-\u9fffA-Za-z0-9]/g, '').split(''))];
+  if (chars.length < 2) return false;
+  const got = chars.filter(ch => line.includes(ch)).length;
+  if (chars.length <= 3) return got === chars.length;
+  return got >= 2 && got / chars.length >= 0.5;
+}
+
+function applyQuests(state, list, clues = state.clues ?? []) {
   const lines = [];
   // 记下上一轮裁判报的原样（排错用：报对了没有、报成什么形状）。
   state.lastQuestReports = JSON.parse(JSON.stringify(Array.isArray(list) ? list : []));
@@ -2614,8 +2628,7 @@ export function applyQuests(state, list, clues = state.clues ?? []) {
       lines.push('任务：' + q.title + '（完成）');
       continue;
     }
-    const hits = clues.filter(line => typeof line === 'string' && q.evidence.some(word =>
-      typeof word === 'string' && word.trim() && line.includes(word.trim()))).slice(-3);
+    const hits = clues.filter(line => typeof line === 'string' && q.evidence.some(word => evidenceHit(line, word))).slice(-3);
     if (!hits.length) {
       delete q.candidates;
       delete q.pending;

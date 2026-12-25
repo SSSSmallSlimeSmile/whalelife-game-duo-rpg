@@ -1654,11 +1654,11 @@ export async function apply(ctx: any) {
     const custom = await toEnglishPhrase(payload.custom);
     const { frame } = shot;
     const seats = (payload as any).seats ?? (shot as any).seats ?? {};
-    const params = { visuals, kind, who, cast: shot.cast ?? [], mood: payload.mood, custom, room: payload.room, artPrompt, noOutfit: payload.noOutfit === true, frame, party: shot.party, style: art.style, lighting: art.lighting, seats };
+    const params = { visuals, kind, who, cast: shot.cast ?? [], mood: payload.mood, custom, room: payload.room, artPrompt, noOutfit: payload.noOutfit === true, blankBg: payload.blankBg === true, frame, party: shot.party, style: art.style, lighting: art.lighting, seats };
     const bytes = background ? await drawBackground(payload.room, art, worldArt) : await drawImage({
       dir, art, signal, client: m.slice(0, 8), kind, who, players: namedPlayers(visuals, seats),
       seedShift: Number.isInteger(payload.seedShift) ? payload.seedShift : 0,
-      negativeExtra: ART_STYLES[art.style]?.negative ?? '',
+      negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', room interior, furniture, fireplace, wooden walls, background scenery' : ''),
       ...SHOTS[kind as keyof typeof SHOTS],
     ...(kind === 'portrait' ? { height: FRAMES[frame as keyof typeof FRAMES].height } : {}),
       prompt: tablePrompt(params, worldArt, wear),
@@ -1715,7 +1715,7 @@ export async function apply(ctx: any) {
       faces = who + '-' + mood + (shot.frame !== 'upper' ? '-' + shot.frame : '') + '-' + hash8(JSON.stringify({
         visuals: await readVisuals(dir), who, custom: String(payload.custom ?? ''),
         frame: shot.frame, style: artNow.style, lighting: artNow.lighting, light: lightNow,
-        room: roomNow, noOutfit: payload.noOutfit === true, world: world.worldId ?? '',
+        room: roomNow, noOutfit: payload.noOutfit === true, blankBg: payload.blankBg === true, world: world.worldId ?? '',
         outfits: (world as any).outfits ?? null, scenarioAttire: (world as any).scenarioAttire ?? null,
       }));
     }
@@ -1947,7 +1947,7 @@ export async function apply(ctx: any) {
           const custom = await toEnglishPhrase(payload.custom);
           prompt = tablePrompt({
             visuals, kind, who: whoTry, cast: castTry, mood: payload.mood, custom, room,
-            artPrompt: payload.artPrompt ?? '', noOutfit: payload.noOutfit === true, frame, party,
+            artPrompt: payload.artPrompt ?? '', noOutfit: payload.noOutfit === true, blankBg: payload.blankBg === true, frame, party,
             style: art.style, lighting: art.lighting, seats: trySeat,
           }, worldArt);
         }
@@ -1955,7 +1955,7 @@ export async function apply(ctx: any) {
           dir, art, signal, client: 'try', kind, who: whoTry, players: tryPlayers(visuals, trySeat),
           width: SHOTS[kind as keyof typeof SHOTS].width,
           height: kind === 'portrait' ? FRAMES[frame as keyof typeof FRAMES].height : SHOTS[kind as keyof typeof SHOTS].height,
-          prompt, negativeExtra: ART_STYLES[art.style]?.negative ?? '',
+          prompt, negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', room interior, furniture, fireplace, wooden walls, background scenery' : ''),
         });
         await saveImage(new URL('tmp/try-' + id + '.png', dir), bytes);
         job.state = 'done';

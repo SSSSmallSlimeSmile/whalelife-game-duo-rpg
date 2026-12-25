@@ -2625,6 +2625,13 @@ function artBox(scene, view, match) {
   noOutfitBox.type = 'checkbox';
   noOutfit.append(noOutfitBox, el('span', '', '衣服听描述（不套卡上那身）'));
   noOutfit.style.display = 'none';
+  // 空白背景：不写房间陈设和光影，只留一张干净底（没写描述就纯白）。
+  const blankBg = el('label', 'wd-art-nofit');
+  const blankBgBox = el('input');
+  blankBgBox.type = 'checkbox';
+  blankBg.append(blankBgBox, el('span', '', '自定义背景（无提示词就空白背景）'));
+  blankBg.style.display = 'none';
+  blankBg.title = '勾上就不画房间陈设和光，背景留白；人物照常画';
   const tip = el('span', 'wd-art-tip');
   const submit = el('button', 'wd-btn wd-btn-main', '画一张');
   submit.type = 'button';
@@ -2640,7 +2647,7 @@ function artBox(scene, view, match) {
     cloudBtn.style.display = 'none';
     if (lastFailedShot) run(lastFailedShot, false, { backend: 'cloud' });
   };
-  options.append(party, castBox, who, frame, mood, tip, custom, noOutfit, submit, redraw);
+  options.append(party, castBox, who, frame, mood, tip, custom, noOutfit, blankBg, submit, redraw);
   // 这台机器没配出图（缺工作流 / ComfyUI 没起 / 云端没配 Gemini），按钮就别让人点了。
   // 探测会失败就当能用——真点下去那一层还会再报一次，不吞错。
   const probeArt = async () => {
@@ -2738,7 +2745,9 @@ function artBox(scene, view, match) {
     else if (open === 'portrait') tip.textContent = mood.value === MOOD_CUSTOM ? '中文会自动翻成英文' : '同一表情沿用本局画像';
     else if (open === 'group') tip.textContent = party.value === 'all' ? '不选人，画面全凭那句描述' : '每一位在下拉里挑，本局在场的人都在';
     custom.style.display = open && !worldShot && mood.value === MOOD_CUSTOM ? '' : 'none';
-    noOutfit.style.display = open && !worldShot && mood.value === MOOD_CUSTOM ? '' : 'none';
+    const customOpen = open && !worldShot && mood.value === MOOD_CUSTOM;
+    noOutfit.style.display = customOpen ? '' : 'none';
+    blankBg.style.display = customOpen ? '' : 'none';
     const painting = busyNow(open);
     redraw.style.display = roomScene ? '' : 'none';
     redraw.disabled = artUnavailable || painting;
@@ -2868,7 +2877,7 @@ function artBox(scene, view, match) {
         ...(shot.kind === 'scene' || shot.kind === 'closeup'
           ? { prompt: S.scene.artPrompt ?? '' }
           : mood.value === MOOD_CUSTOM
-            ? { mood: 'smile', custom: custom.value.trim(), noOutfit: noOutfitBox.checked }
+            ? { mood: 'smile', custom: custom.value.trim(), noOutfit: noOutfitBox.checked, blankBg: blankBgBox.checked }
             : { mood: mood.value, ...(shot.kind === 'portrait' ? { frame: shot.frame } : {}) }),
       });
       if (requests.get(key) !== seq) return;

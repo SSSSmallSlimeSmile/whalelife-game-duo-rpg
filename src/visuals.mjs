@@ -396,7 +396,7 @@ export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAU
 // 动作描述里已经转身/背对了，就别再写「看着镜头」——两句并存模型会画成两个人。
 const turnsAway = line => /turning away|looking back|over the shoulders?|from behind|facing away|back view|back to (?:the )?(?:viewer|camera)|profile view/i.test(String(line ?? ''));
 
-export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {}, roomLight = '' }) {
+export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {}, roomLight = '', blankBg = false }) {
   if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头类型不对');
   // 旧存档和旧前端还叫 duo，一律并到 group：多人同框，不预设性别构成。
   const shot = kind === 'duo' ? 'group' : kind;
@@ -407,6 +407,13 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
   const frameText = (FRAMES[frame] ?? FRAMES.upper).text;
   // 世界包为这间屋带来了自己的英文画面就优先用；柳谷那八间仍走写死的表，别把太空站画成酒馆。
   const where = place || locations.get(room) || locations.get('tavern');
+  // 自定义那句（不是下拉里挑的表情）提到最前面并加权重——房间陈设一整段会把它的权重吃掉。
+  const customText = String(custom ?? '').trim() ? moodText(mood, custom) : '';
+  const customLead = customText && !(shot === 'group' && party === 'all') ? '(' + customText + ':1.35)' : '';
+  // 空白背景：不写陈设、时代、光，只留一张干净底。
+  const blankBack = '(plain white background:1.35), (no background details:1.35), simple background';
+  const sceneWhere = blankBg ? '' : where;
+  const sceneLight = blankBg ? '' : light;
   const background = cards.attireEra === DEFAULT_VISUALS.attireEra ? 'rustic wooden houses in background' : where;
   const scrub = s => String(s ?? '').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
   // anireal 吃整句散文：人物 / 动作 / 环境三段，段间句号。
@@ -440,10 +447,12 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       // 人像先写人：衣服只说衣服，时代/地点/光一律挪到末尾，只留地点句头，别让三整段陈设抢构图。
       const wear = noOutfit || !outfit ? '' : outfit.text;
       const era = outfit?.key === 'modern' ? '' : cards.attireEra;
-      const sceneTail = [sceneHead(where), era, light].filter(Boolean).join(', ');
+      const sceneTail = blankBg ? 'plain white background, no background details'
+        : [sceneHead(where), era, light].filter(Boolean).join(', ');
       return proseOf([
+        customText,
         'The frame holds ' + look + (wear ? ', dressed in ' + wear : ''),
-        [frameText, frame === 'free' || turnsAway(moodLine) ? '' : 'looking at the viewer', moodLine].filter(Boolean).join(', '),
+        [frameText, frame === 'free' || turnsAway(customText || moodLine) ? '' : 'looking at the viewer', customText ? '' : moodLine].filter(Boolean).join(', '),
         sceneTail,
       ]);
     }
@@ -455,11 +464,11 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       const era = outfit.key === 'modern' ? background : cards.attireEra;
       // 衣服交给自定义描述时，卡上那身就不再写进提示词，免得「衣服敞开」和「羊毛束腰外衣」打架。
       const wear = noOutfit ? '' : outfit.text;
-      return [prefix, 'solo', frameText, frame === 'free' || turnsAway(moodLine) ? '' : 'looking at viewer', '(' + look + ':1.2)', moodLine,
-        wear, 'detailed fabric', noOutfit ? '' : sceneHead(era), light].filter(Boolean).join(', ');
+      return [prefix, customLead, 'solo', frameText, frame === 'free' || turnsAway(customText || moodLine) ? '' : 'looking at viewer', '(' + look + ':1.2)', customText ? '' : moodLine,
+        wear, blankBg ? blankBack : 'detailed fabric', blankBg ? '' : noOutfit ? '' : sceneHead(era), sceneLight].filter(Boolean).join(', ');
     }
     subject = '(' + look + ':1.2)';
-    expression = moodLine;
+    expression = customText ? '' : moodLine;
     if (player) {
       // NPC 永远跟时代走，只有两位玩家能选现代装。
       const outfit = outfitOf(player, cards.attireMode);
@@ -498,25 +507,27 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     if (party === 'solo' && soloCard) {
       if (prose) {
         return proseOf([
+          customText,
           'A single figure, ' + soloCard.look + wearOf(soloCard),
-          ['medium shot', 'alone in the frame', moodLine].filter(Boolean).join(', ') + ', ' + where,
-          light,
+          ['medium shot', 'alone in the frame', customText ? '' : moodLine].filter(Boolean).join(', '),
+          sceneWhere, blankBg ? blankBack : sceneLight,
         ]);
       }
-      subject = where + ', one person only, ' + compactLook(soloCard.look) + wearOf(soloCard);
-      expression = moodLine;
+      subject = (sceneWhere ? sceneWhere + ', ' : '') + 'one person only, ' + compactLook(soloCard.look) + wearOf(soloCard);
+      expression = customText ? '' : moodLine;
       attire = '';
     } else if (party === 'three' && trio.length === 3) {
       if (prose) {
         return proseOf([
+          customText,
           personOf(trio[0]) + ' stands with ' + personOf(trio[1]) + ' and ' + personOf(trio[2])
-            + ', the three of them together ' + where,
-          ['medium shot', 'caught in the same moment', moodLine].filter(Boolean).join(', '),
-          light,
+            + ', the three of them together' + (sceneWhere ? ' ' + sceneWhere : ''),
+          ['medium shot', 'caught in the same moment', customText ? '' : moodLine].filter(Boolean).join(', '),
+          blankBg ? blankBack : sceneLight,
         ]);
       }
-      subject = where + ', exactly three people, ' + trio.map(personOf).join('; ') + ', standing together';
-      expression = moodLine;
+      subject = (sceneWhere ? sceneWhere + ', ' : '') + 'exactly three people, ' + trio.map(personOf).join('; ') + ', standing together';
+      expression = customText ? '' : moodLine;
       attire = '';
     } else if (party === 'all') {
       // 其它：不点名。人数、面孔、衣着全交给那句描述，不塞具体的人。
@@ -524,25 +535,26 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       const crowd = free || 'a loose gathering of villagers and travellers, nobody in particular picked out';
       if (prose) {
         return proseOf([
-          crowd + ', ' + where,
+          crowd + (sceneWhere ? ', ' + sceneWhere : ''),
           'medium shot, the group sharing one frame',
-          light,
+          blankBg ? blankBack : sceneLight,
         ]);
       }
-      subject = where + ', ' + crowd + ', several people, faces left undefined';
+      subject = (sceneWhere ? sceneWhere + ', ' : '') + crowd + ', several people, faces left undefined';
       expression = '';
       attire = '';
     } else if (prose) {
       const lead = personOf(pair[0]) + ' stands close to ' + personOf(pair[1])
-        + ', the two of them turned toward each other ' + where;
+        + ', the two of them turned toward each other' + (sceneWhere ? ' ' + sceneWhere : '');
       return proseOf([
+        customText,
         lead,
-        ['medium shot', 'caught in their own exchange', moodLine].filter(Boolean).join(', '),
-        light,
+        ['medium shot', 'caught in their own exchange', customText ? '' : moodLine].filter(Boolean).join(', '),
+        blankBg ? blankBack : sceneLight,
       ]);
     } else {
-      subject = where + ', exactly two people, ' + pair.map(personOf).join('; and ') + ', turned toward each other';
-      expression = moodLine;
+      subject = (sceneWhere ? sceneWhere + ', ' : '') + 'exactly two people, ' + pair.map(personOf).join('; and ') + ', turned toward each other';
+      expression = customText ? '' : moodLine;
     }
   } else {
     subject = String(artPrompt).replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900);
@@ -555,7 +567,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
   }
   if (shot === 'portrait' && anchor) anchor = sceneHead(anchor);
   if (otherEra && (attire.includes(anchor) || subject.includes(anchor))) anchor = '';
-  const parts = [prefix, framing, subject, expression, attire, anchor, light].filter(Boolean);
+  const parts = [prefix, customLead, framing, subject, expression, attire, anchor, blankBg ? blankBack : sceneLight].filter(Boolean);
   if (prose) return parts.map(scrub).join('. ').replace(/\.\s*\./g, '.').trim();
   return parts.join(', ').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ');
 }
