@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.2.16 — 2026-12-26
+
+### 新增
+
+- **设置迁到 `data/settings/`**：`gm-settings.json` / `game-settings.json` / `art-settings.json` / `visuals.json` / `persona.md` / `art-persona.md` 六份可变设置改读写 `data/settings/`，根目录那几份改回**出厂默认**（不再当设置用）。老用户第一次启动时自动把根目录那份搬进 data、根目录还原成默认（这是「商店升级被 modifiedJson 拦住」的病根）。新增 `src/store.mjs`；`package.mjs` 加检查：根目录那几份必须与 `defaults/` 逐字节相同才让打包。
+- **形象卡 `negative` 字段**：每个角色可写自己的负向词（例：勘的 `earrings, stud earrings, hoop earrings, ear piercing`），**只在角色入画时**叠加到负向提示词里（人像看是谁、多人看 cast，场景 / 特写不带人）；设置页形象卡加一格。
+- **试画「随机种子」开关**：`art/try` 收 `randomSeed: true`，不勾仍固定种子（勘 222222）。
+- **出图：自定义描述提到最前面并加权**（散文档第一句、tag 档 `(描述:1.35)`）；与形象卡重复的句子自动去重，留自定义那份。
+- **试画「自定义背景」勾选（`blankBg`）**：勾上后不写房间陈设 / 时代 / 光影，负向只加通用质量词。
+- **GM 手记 `任务` 动词**：`任务`（列出）/ `任务 完成|没成|推翻|重开 <id>`，认 id 也认标题包含；手记点亮的备注写「GM 手记判定」。这是「裁判不报任务」的后门。
+- **证据词放宽**：原词照旧，再加一条「内容字重叠」——去掉虚字后过半的字出现在线索里也算命中。
+
+### 修正
+
+- **任务状态字段名不一致**：裁判报 `status`，引擎只认 `state` → 现在 `state ?? status ?? result` 都收，值也容错（completed / 完成 / 成功 → done）；`parseGm` 也认 `{任务id: "done"}` 的映射写法；persona 第 17 条写明「状态这一项就叫 state，不要写成 status」；对不上的任务 id 不再静默丢弃。
+- **遗物机制按世界包走**：`relics.mjs` 两处 `ai_crisis` 硬编码去掉——解锁看**当前这局带的遗物定义**（`state.relicDefs`），解锁记录按世界 id 自动分桶；T0 加成房间改成读 `world.json` 的 `relics.echo_protector.t0Rooms`（原来写死 server_room / control_room）。旧存档没有 `relicDefs` 时退回「身上带着遗物才认」。
+- **`store` 迁移失败不让插件起不来**（try/catch + warn）；data 里某份文件缺了自动从默认补。
+
 ## 0.2.15 — 2026-12-24
 
 ### 新增

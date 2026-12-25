@@ -1,6 +1,6 @@
 id: duo-rpg
 name: 双人跑团
-version: 0.2.15
+version: 0.2.16
 apiVersion: "1.0.0"
 description: 两人一桌的合作跑团。两位玩家各走一步，一步一轮，裁判只写世界。
 depends: [games, web]
