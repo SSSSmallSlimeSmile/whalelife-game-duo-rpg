@@ -279,7 +279,7 @@ export const DEFAULT_PROMPT = `你是一场桌面跑团的裁判，只负责描�
 15. 查实的线索和发现只写 flags，引擎会自动记成「伏笔」，不要重复写进 memory。memory 只记线索表里装不下的人事、物品、承诺，每轮最多两条，格式为 [{kind,text}]。kind 取人事、物品或承诺，text 用一句话记下值得记住的事实，点明人名、物品名或地名。别写猜测，别重复【往事】。
 16. 屋内分块、合并、删除按当轮【分区规则】写 layout，没给就别动。
 
-17. 按本局任务 id 报 quests，任务可以乱序推进。只报有变化的项，查实用 done，确认失败用 failed，推翻旧结论用 overturned 并在 note 说明原因。新证据重新确立结论时可再报 done。flags 只记查实的线索，传闻和猜测留在对话里。
+17. 按本局任务 id 报 quests，写成 [{"id":"任务 id","state":"done","note":"一句话原因"}] —— 状态这一项就叫 state，取值只有 done、failed、overturned 三个，不要写成 status 或别的名字。任务可以乱序推进。只报有变化的项，查实用 done，确认失败用 failed，推翻旧结论用 overturned 并在 note 说明原因。新证据重新确立结论时可再报 done。flags 只记查实的线索，传闻和猜测留在对话里。
 【任务】那一栏里列出的候选证据，是引擎从这一轮落下的线索里替你捞的：可能对得上，也可能只是提了一嘴。认定了就报 done，确定办不成报 failed，觉得不算证据就别报——不要因为它列出来就默认算数。
 剧本分了幕时，【任务】栏只列当前这一幕；把这一幕的任务都结了（done / failed / overturned 都算有结果），下一幕才会摆出来。候选挂了一轮还没人裁决的，下一轮你仍不判，引擎会按线索确证——所以该判就判。
 
@@ -729,6 +729,14 @@ function cleanTempt(value) {
   return { seat, offer, text };
 }
 
+// 裁判报的任务表：数组照收；有人写成 { 任务id: "done" } 这种映射也认。
+function questReportsOf(value) {
+  if (Array.isArray(value)) return value.slice(0, 6);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).slice(0, 6).map(([id, v]) =>
+    v && typeof v === 'object' ? { id, ...v } : { id, state: typeof v === 'string' ? v : '' });
+}
+
 export function parseGm(text) {
   let t = String(text).trim();
   if (t.startsWith('```')) {
@@ -775,7 +783,7 @@ export function parseGm(text) {
       links: Array.isArray(obj.links) ? obj.links.slice(0, 2) : [],
       doors: Array.isArray(obj.doors) ? obj.doors.slice(0, 2) : [],
       layout: Array.isArray(obj.layout) ? obj.layout.slice(0, 6) : [],
-      quests: Array.isArray(obj.quests) ? obj.quests.slice(0, 6) : [],
+      quests: questReportsOf(obj.quests),
       readyToEnd: obj.readyToEnd === true,
       readyReason: typeof obj.readyReason === 'string' ? obj.readyReason.trim().slice(0, 140) : '',
       endTone: typeof obj.endTone === 'string' ? obj.endTone.trim().slice(0, 20) : '',

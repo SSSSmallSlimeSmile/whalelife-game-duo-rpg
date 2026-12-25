@@ -2543,21 +2543,56 @@ function settleQuests(state, reports, log) {
   log.push(...lines);
 }
 
+// 裁判报的任务状态容错：模型偶尔写成 completed / 成功 这类近义词，别让它白报。
+function questStateOf(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (['done', 'failed', 'overturned'].includes(raw)) return raw;
+  const low = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  const table = {
+    done: 'done', complete: 'done', completed: 'done', finished: 'done', resolved: 'done',
+    success: 'done', succeeded: 'done', solved: 'done',
+    完成: 'done', 已完成: 'done', 成功: 'done', 已解决: 'done', 解决: 'done',
+    failed: 'failed', fail: 'failed', failure: 'failed',
+    失败: 'failed', 没成: 'failed', 未完成: 'failed', 没办成: 'failed',
+    overturned: 'overturned', reversed: 'overturned', overruled: 'overturned', retracted: 'overturned',
+    推翻: 'overturned', 已推翻: 'overturned',
+  };
+  return table[low] ?? '';
+}
+
 export function applyQuests(state, list, clues = state.clues ?? []) {
   const lines = [];
+  // 记下上一轮裁判报的原样（排错用：报对了没有、报成什么形状）。
+  state.lastQuestReports = JSON.parse(JSON.stringify(Array.isArray(list) ? list : []));
   state.quests = questList(state, scenarioFor(state));
   const reports = new Map();
+  const unknown = [];
   for (const entry of Array.isArray(list) ? list : []) {
     const id = String(entry?.id ?? '').trim();
-    const next = String(entry?.state ?? '').trim();
-    if (id && ['done', 'failed', 'overturned'].includes(next)) {
+    const next = questStateOf(entry?.state ?? entry?.status ?? entry?.result);
+    if (id && next) {
       reports.set(id, { state: next, note: String(entry.note ?? '').trim().slice(0, 140) });
+    } else if (id) {
+      unknown.push(id + '（' + String(entry?.state ?? '') + '）');
     }
   }
+  // 宽容地对上任务：先精确 id，再忽略大小写，再按标题包含。对不上的记一行，不静默丢。
+  const resolved = new Map();
+  for (const [id, rep] of [...reports]) {
+    if (state.quests.some(q => q.id === id)) { resolved.set(id, rep); reports.delete(id); continue; }
+    const low = id.toLowerCase();
+    const byLow = state.quests.find(q => q.id.toLowerCase() === low);
+    if (byLow) { resolved.set(byLow.id, rep); reports.delete(id); continue; }
+    const byTitle = state.quests.find(q => q.title && (q.title.includes(id) || id.includes(q.title)));
+    if (byTitle) { resolved.set(byTitle.id, rep); reports.delete(id); continue; }
+    unknown.push(id + '（' + rep.state + '）'); reports.delete(id);
+  }
+  if (unknown.length) lines.push('（任务）裁判报了对不上的任务 id：' + unknown.join('、') + '——本局任务 id 是 ' + state.quests.map(q => q.id).join('、'));
   // 引擎不再自己点亮任务：只把「这一轮落下的线索里命中证据词的」列成候选，交给裁判判。
   // 候选连着下一轮还没人应答，就标成待确认——界面看得见，不是悄悄亮。
   for (const q of state.quests) {
-    const change = reports.get(q.id);
+    const change = resolved.get(q.id);
     if (change) {
       if (q.state === 'done' && change.state !== 'overturned') continue;
       if (q.state === change.state && (!change.note || change.note === q.note)) continue;
