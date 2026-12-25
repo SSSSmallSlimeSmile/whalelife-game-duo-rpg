@@ -1,0 +1,12 @@
+{
+  "scenario": "",
+  "vectorRecall": true,
+  "tableHint": true,
+  "carryLegacy": false,
+  "startRoom": "followScenario",
+  "tone": "",
+  "clock": {
+    "phase": "夜",
+    "weather": "雨"
+  }
+}

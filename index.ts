@@ -9,6 +9,7 @@ import { deleteWorld, listWorlds, loadWorld } from './src/worlds.mjs';
 import { relicChoices } from './src/relics.mjs';
 import { exportWorld, importWorld, listWorldPacks, ZIP_LIMITS } from './src/worldpack.mjs';
 import { stage, cancelStage } from './src/stage.mjs';
+import { settingsPath } from './src/store.mjs';
 import { lobbyCards, lobbyCatalog } from './src/lobby.mjs';
 import { scenarioOf } from './src/world.mjs';
 import { toEnglishPhrase } from './src/translate.mjs';
@@ -47,8 +48,8 @@ const assets = [
 
 // 两份人格各自落在文件里，裁判人格开局冻结，插图人格按次读取。
 // persona.md 是裁判（写世界），art-persona.md 是插图（写画面提示词）。
-const personaFile = new URL('./persona.md', import.meta.url);
-const artPersonaFile = new URL('./art-persona.md', import.meta.url);
+const personaFile = settingsPath('persona.md');
+const artPersonaFile = settingsPath('art-persona.md');
 const PERSONA_MIN = 40;
 const PERSONA_MAX = 20000;
 
@@ -346,7 +347,7 @@ export async function apply(ctx: any) {
 
   // 开桌设置：剧本、起始房间、基调、开场时辰与天气、向量召回。落 game-settings.json，下一局开桌生效。
   // 正在玩的那局不受影响——state 里存了自己那份快照。
-  const gameSettingsFile = new URL('./game-settings.json', dir);
+  const gameSettingsFile = settingsPath('game-settings.json');
   const TONES: Record<string, string> = { '': '不设基调', light: '轻快', grim: '阴冷', mystery: '悬疑', warm: '温情' };
   const PHASES = ['清晨', '上午', '正午', '下午', '黄昏', '入夜', '夜', '深夜'];
   // 只缓存门厅的静态包。自定剧本每次列目录，真正开局由引擎从磁盘重读。
@@ -1270,7 +1271,7 @@ export async function apply(ctx: any) {
 
   // 出图设定：换工作流文件、压步数/CFG。落在 art-settings.json，下一张生效。
   // 旧设置默认本地。云端只记供应商 ID。
-  const artSettingsFile = new URL('./art-settings.json', dir);
+  const artSettingsFile = settingsPath('art-settings.json');
   const ART_FALLBACK = { backend: 'local', provider: '', workflow: 'art-anifr.json', portraitWorkflow: 'art-anifr.json', steps: null as number | null, cfg: null as number | null, style: DEFAULT_STYLE as string, lighting: DEFAULT_LIGHTING as string, transSrcMax: 200, transOutMax: 260 };
 
   async function readArtSettings() {

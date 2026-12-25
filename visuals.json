@@ -2,8 +2,8 @@
   "style": "anime",
   "attireEra": "medieval 14th century European fantasy village",
   "attireMode": "period",
-  "lookMode": "auto",
-  "lookModel": "gemini-3-1-flash-lite-free",
+  "lookMode": "manual",
+  "lookModel": "",
   "players": {
     "human": {
       "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
@@ -15,20 +15,7 @@
       "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, red inner hair layer showing as red locks at both sides of her face beneath the black hair, piercing red eyes, calm expression, tall and slender build, slender fingers",
       "attire": "auto",
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
-      "seed": 222222,
-      "attireModern": "gray wool long coat, black shirt inside, dark trousers, old leather boots",
-      "lookPreset": "外貌：黑短发，长度到下颌，轻薄碎刘海，两侧头发贴着脸颊；外层黑发，内层是红色内夹层，从两颊侧的黑发底下露出两缕红色；红眼，肤色健康、脸颊有血色，二十出头，下巴偏尖，个子高，身形偏瘦，手指细长\n现代装：灰色呢子长大衣，里面是黑衬衫，深色长裤，旧皮靴",
-      "portraits": [
-        "kan.png",
-        "kan-2.png",
-        "kan-3.png"
-      ],
-      "portrait": "kan.png",
-      "portraitNotes": {
-        "kan.png": "风衣常服",
-        "kan-2.png": "q版形象",
-        "kan-3.png": "三视图和表情特写"
-      }
+      "seed": 222222
     }
   },
   "npcs": {

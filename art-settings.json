@@ -1,6 +1,6 @@
 {
   "backend": "local",
-  "provider": "gemini-pay",
+  "provider": "",
   "workflow": "art-anifr-v2.json",
   "portraitWorkflow": "art-anifr-v2.json",
   "steps": 30,

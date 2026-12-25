@@ -1,16 +1,12 @@
 {
-  "scenario": "access_changed",
+  "scenario": "",
   "vectorRecall": true,
   "tableHint": true,
   "carryLegacy": false,
-  "startRoom": "tavern",
+  "startRoom": "followScenario",
   "tone": "",
   "clock": {
     "phase": "夜",
     "weather": "雨"
-  },
-  "world": "ai_crisis",
-  "worldPicks": {
-    "ai_crisis": "access_changed"
   }
 }

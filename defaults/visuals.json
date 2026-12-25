@@ -1,0 +1,38 @@
+{
+  "style": "anime",
+  "attireEra": "medieval 14th century European fantasy village",
+  "attireMode": "period",
+  "lookMode": "manual",
+  "lookModel": "",
+  "players": {
+    "human": {
+      "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
+      "attire": "auto",
+      "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
+      "seed": 111111
+    },
+    "whale": {
+      "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, red inner hair layer showing as red locks at both sides of her face beneath the black hair, piercing red eyes, calm expression, tall and slender build, slender fingers",
+      "attire": "auto",
+      "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
+      "seed": 222222
+    }
+  },
+  "npcs": {
+    "marta_innkeeper": {
+      "look": "woman in her fifties, plump, grey-streaked bun, flour-stained apron, shrewd eyes"
+    },
+    "sera_stranger": {
+      "look": "hooded traveller, face half in shadow, worn cloak, foreign silver clasp"
+    },
+    "tobias_blacksmith": {
+      "look": "huge burly blacksmith, soot-black arms, burn scars on both hands, leather apron"
+    },
+    "elder_morris": {
+      "look": "stooped old elder, long white beard, gnarled oak staff, patched wool robe"
+    },
+    "captain_aldric": {
+      "look": "weathered ex-soldier, short cropped grey hair, old legion badge, limp, chainmail under tabard"
+    }
+  }
+}

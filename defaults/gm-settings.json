@@ -1,0 +1,9 @@
+{
+  "detail": 1,
+  "content": 0,
+  "sceneMin": 150,
+  "sceneMax": 400,
+  "behavior": 1,
+  "askMin": 60,
+  "askMax": 200
+}

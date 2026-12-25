@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rooms } from './world.mjs';
+import { ensureSettings } from './store.mjs';
 
 export { drawImage, geminiProviders, workflowFile, IP_WORKFLOW } from './art-backends.mjs';
 export const roomIds = Object.keys(rooms);
@@ -89,7 +90,7 @@ export function namedPlayers(cards, seats = {}) {
   }
   return out;
 }
-const pathOf = dir => join(dir instanceof URL ? fileURLToPath(dir) : dir, 'visuals.json');
+const pathOf = dir => join(dir instanceof URL ? fileURLToPath(dir) : dir, 'data', 'settings', 'visuals.json');
 const validSeed = seed => Number.isInteger(seed) && seed >= 100000 && seed <= 999999999;
 const validPortrait = value => typeof value === 'string' && /^[a-z0-9_-]{1,32}\.(png|jpe?g|webp)$/.test(value);
 export const MAX_PORTRAITS = 6;
@@ -148,6 +149,7 @@ export function normalizeVisuals(raw) {
 }
 
 export async function readVisuals(dir) {
+  ensureSettings();
   try {
     return normalizeVisuals(JSON.parse(await readFile(pathOf(dir), 'utf8')));
   } catch (error) {
@@ -157,6 +159,7 @@ export async function readVisuals(dir) {
 }
 
 export async function writeVisuals(dir, obj, signal) {
+  ensureSettings();
   const cards = obj?.players;
   if (!cards || !ROLE_KEYS.every(role => Object.hasOwn(cards, role))
     || Object.keys(cards).some(key => !ROLE_KEYS.includes(key))) {

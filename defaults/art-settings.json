@@ -1,0 +1,12 @@
+{
+  "backend": "local",
+  "provider": "",
+  "workflow": "art-anifr-v2.json",
+  "portraitWorkflow": "art-anifr-v2.json",
+  "steps": 30,
+  "cfg": 4.5,
+  "style": "anireal",
+  "lighting": "auto",
+  "transSrcMax": 200,
+  "transOutMax": 260
+}

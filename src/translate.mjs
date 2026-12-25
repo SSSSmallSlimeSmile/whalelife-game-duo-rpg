@@ -4,8 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { gmSettings } from './gm.mjs';
 import { resolveModel } from './host-models.mjs';
+import { settingsPath } from './store.mjs';
 
-const ART_SETTINGS = new URL('../art-settings.json', import.meta.url);
+const ART_SETTINGS = settingsPath('art-settings.json');
 // 翻译长度上限跟着「画面」设置走，每次现读盘；读不到或值不合法就回落默认。
 function limits() {
   try {

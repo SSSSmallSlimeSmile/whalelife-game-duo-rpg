@@ -13,6 +13,7 @@ import { rooms as BASE_ROOMS, npcs as BASE_NPCS, worldId, scenario, startingRoom
 import { recall, indexMemories } from './recall.mjs';
 import { defaultWorld, defaultWorldId, listWorlds, loadWorld } from './worlds.mjs';
 import { normalizeVisuals } from './visuals.mjs';
+import { settingsPath } from './store.mjs';
 import { buildWorldBlock, buildUserTurn, buildTail, newUsage, callGm, composeNarrative, currentDetail, gmSettings, gmSystem, seatsOf, behaviorHint, parseGm, askLength } from './gm.mjs';
 
 import { lobbyCatalog, lobbyView, tableOptions } from './lobby.mjs';
@@ -22,7 +23,7 @@ import { echoInfo, echoAttackBonus, echoConsumeLockOn, echoGuard, echoRescue, ec
 const schema = 'duo-rpg/table-v1';
 
 // 开桌设置：剧本、起始房间、基调、开场时辰天气、向量召回。落 game-settings.json，新局生效。
-const GAME_SETTINGS = new URL('../game-settings.json', import.meta.url);
+const GAME_SETTINGS = settingsPath('game-settings.json');
 
 export const TONE_LINES = {
   light: '轻快：场面松一点，话多、玩笑多，别把每件小事都写成凶案。',
@@ -333,7 +334,7 @@ function fillGmTokens(gm, state) {
 
 function readVisualCards() {
   let raw;
-  try { raw = JSON.parse(readFileSync(new URL('../visuals.json', import.meta.url), 'utf8')); } catch {}
+  try { raw = JSON.parse(readFileSync(settingsPath('visuals.json'), 'utf8')); } catch {}
   return normalizeVisuals(raw);
 }
 

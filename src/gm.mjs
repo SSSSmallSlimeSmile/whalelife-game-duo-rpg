@@ -11,6 +11,7 @@
 // 「越界尺度」四档（detail 0-3）管的是它能在 scene 里把玩家写多细。
 import { readFileSync } from 'node:fs';
 import { defaultHostModelId, hostModels, resolveModel } from './host-models.mjs';
+import { settingsPath } from './store.mjs';
 
 const TIMEOUT_MS = 48000;
 
@@ -71,7 +72,7 @@ export function behaviorHint(level = 1, name = '桌上的这位') {
 }
 
 // 档位存在同目录的 gm-settings.json，页面的「设定」抽屉能改。
-export const SETTINGS_PATH = new URL('../gm-settings.json', import.meta.url);
+export const SETTINGS_PATH = settingsPath('gm-settings.json');
 
 export function currentDetail() {
   try {
@@ -150,10 +151,10 @@ export const DEFAULT_DRAW_PROMPT = [
   '40 到 70 个英文词。纯赶路、纯等待、没有任何新场面时，就只输出 NONE。',
 ].join('\n');
 
-export const ART_PERSONA_PATH = new URL('../art-persona.md', import.meta.url);
+export const ART_PERSONA_PATH = settingsPath('art-persona.md');
 
 // 画风决定提示词的写法：anireal 吃三段式散文，其余吃 tag 流。
-const ART_SETTINGS_PATH = new URL('../art-settings.json', import.meta.url);
+const ART_SETTINGS_PATH = settingsPath('art-settings.json');
 export function artStyle() {
   try {
     const o = JSON.parse(readFileSync(ART_SETTINGS_PATH, 'utf8'));
@@ -908,7 +909,7 @@ export function seatsOf(players = []) {
   return out;
 }
 
-export const PERSONA_PATH = new URL('../persona.md', import.meta.url);
+export const PERSONA_PATH = settingsPath('persona.md');
 export const PERSONA_TAIL_PATH = new URL('../persona-tail.md', import.meta.url);
 
 // 只按行首标题切段，正文里的同名引用不参与。细则可在局中改，按需现读。

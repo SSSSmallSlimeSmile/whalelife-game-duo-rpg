@@ -10,6 +10,7 @@
 import { readdir, readFile, writeFile, mkdir, rm, rename, stat } from 'node:fs/promises';
 import { readZip, checkZipSafety, writeZip, ZIP_LIMITS } from './zip.mjs';
 import { loadWorld, worldDirectory } from './worlds.mjs';
+import { settingsPath } from './store.mjs';
 
 const root = new URL('../worlds/', import.meta.url);
 const dataRoot = new URL('../data/', import.meta.url);
@@ -45,7 +46,7 @@ async function walk(dirUrl, prefix = '', out = []) {
 // 不带工作流文件名：那是"我这台机器的哪个文件"，换台机器就对不上。
 async function localArtRecommendation() {
   try {
-    const settings = JSON.parse(await readFile(new URL('../art-settings.json', import.meta.url), 'utf8'));
+    const settings = JSON.parse(await readFile(settingsPath('art-settings.json'), 'utf8'));
     const out = {};
     if (typeof settings.style === 'string') out.style = settings.style;
     if (typeof settings.lighting === 'string') out.lighting = settings.lighting;

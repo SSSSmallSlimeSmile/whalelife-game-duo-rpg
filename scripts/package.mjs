@@ -60,6 +60,14 @@ const files = list.map(rel => {
   return { path: rel, size: buf.length, sha256: digest(buf), buf };
 });
 
+// 根目录那几份同名文件只是「出厂默认」（0.2.16 起设置的真身在 data/settings/），
+// 必须和 defaults/ 里那份逐字节相同；不一样说明本地改过没还原，别打进包。
+for (const name of ['gm-settings.json', 'game-settings.json', 'art-settings.json', 'visuals.json', 'persona.md']) {
+  const def = join(root, 'defaults', name);
+  let want; try { want = readFileSync(def); } catch { throw Error('缺出厂默认文件：defaults/' + name); }
+  if (!want.equals(readFileSync(join(root, name)))) throw Error('根目录的 ' + name + ' 与 defaults/' + name + ' 不一致，先还原再打包');
+}
+
 const header = { format: 1, files: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })) };
 const headerBuf = Buffer.from(JSON.stringify(header), 'utf8');
 
