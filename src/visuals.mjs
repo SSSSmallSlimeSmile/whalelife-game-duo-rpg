@@ -396,6 +396,19 @@ export function backgroundPrompt(room, { style = DEFAULT_STYLE, lighting = DEFAU
 // 动作描述里已经转身/背对了，就别再写「看着镜头」——两句并存模型会画成两个人。
 const turnsAway = line => /turning away|looking back|over the shoulders?|from behind|facing away|back view|back to (?:the )?(?:viewer|camera)|profile view/i.test(String(line ?? ''));
 
+// 自定义描述已经把某几项说过了——形象卡里那些重复项就不再写一遍（留自定义那份：它带权重、排在前面）。
+const LOOK_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'with', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'as', 'is', 'are', 'her', 'his', 'its', 'their', 'both', 'two', 'one', 'that', 'this']);
+const lookWords = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !LOOK_STOP.has(w));
+export function dedupeLook(look, customText) {
+  const said = new Set(lookWords(customText));
+  if (!said.size) return String(look ?? '');
+  const kept = String(look ?? '').split(',').map(x => x.trim()).filter(Boolean).filter(part => {
+    const ws = lookWords(part);
+    if (!ws.length) return true;
+    return ws.filter(w => said.has(w)).length / ws.length < 0.5;
+  });
+  return kept.join(', ');
+}
 export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], mood, custom = '', artPrompt = '', room = 'tavern', place = '', reference = false, noOutfit = false, frame = 'upper', party = 'two', style = DEFAULT_STYLE, lighting = DEFAULT_LIGHTING, seats = {}, roomLight = '', blankBg = false }) {
   if (!Object.hasOwn(SHOTS, kind)) throw Error('镜头类型不对');
   // 旧存档和旧前端还叫 duo，一律并到 group：多人同框，不预设性别构成。
@@ -441,6 +454,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     const look = (player ?? npc)?.look;
     if (!look) throw Error('认不出这个人，形象卡里没有他');
     const moodLine = moodText(mood, custom);
+    const trimmedLook = customText ? dedupeLook(look, customText) : look;
     if (prose) {
       // 性别只由 look 里的词决定，不额外叠加按性别写死的 booru 计数标记。
       const outfit = player ? outfitOf(player, cards.attireMode) : null;
@@ -451,7 +465,7 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
         : [sceneHead(where), era, light].filter(Boolean).join(', ');
       return proseOf([
         customText,
-        'The frame holds ' + look + (wear ? ', dressed in ' + wear : ''),
+        (trimmedLook ? 'The frame holds ' + trimmedLook : '') + (wear ? (trimmedLook ? ', dressed in ' : 'dressed in ') + wear : ''),
         [frameText, frame === 'free' || turnsAway(customText || moodLine) ? '' : 'looking at the viewer', customText ? '' : moodLine].filter(Boolean).join(', '),
         sceneTail,
       ]);
@@ -464,10 +478,10 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       const era = outfit.key === 'modern' ? background : cards.attireEra;
       // 衣服交给自定义描述时，卡上那身就不再写进提示词，免得「衣服敞开」和「羊毛束腰外衣」打架。
       const wear = noOutfit ? '' : outfit.text;
-      return [prefix, customLead, 'solo', frameText, frame === 'free' || turnsAway(customText || moodLine) ? '' : 'looking at viewer', '(' + look + ':1.2)', customText ? '' : moodLine,
+      return [prefix, customLead, 'solo', frameText, frame === 'free' || turnsAway(customText || moodLine) ? '' : 'looking at viewer', trimmedLook ? '(' + trimmedLook + ':1.2)' : '', customText ? '' : moodLine,
         wear, blankBg ? blankBack : 'detailed fabric', blankBg ? '' : noOutfit ? '' : sceneHead(era), sceneLight].filter(Boolean).join(', ');
     }
-    subject = '(' + look + ':1.2)';
+    subject = trimmedLook ? '(' + trimmedLook + ':1.2)' : '';
     expression = customText ? '' : moodLine;
     if (player) {
       // NPC 永远跟时代走，只有两位玩家能选现代装。
@@ -498,7 +512,9 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
       return outfit.text ? ' in ' + outfit.text : '';
     };
     const personOf = card => {
-      const [head, ...rest] = compactLook(card.look).split(', ');
+      const base = customText ? dedupeLook(card.look, customText) : card.look;
+      if (!String(base ?? '').trim()) return 'a figure' + wearOf(card);
+      const [head, ...rest] = compactLook(base).split(', ');
       return head + (rest.length ? ' with ' + rest.join(', ') : '') + wearOf(card);
     };
     // 人数：单人 / 双人 / 三人 / 其它（不点人头）。
@@ -506,14 +522,15 @@ export function buildVisualPrompt({ visuals, kind = 'scene', who, cast = [], moo
     const soloCard = lineup[0] ?? cards.players[ROLE_KEYS[0]];
     if (party === 'solo' && soloCard) {
       if (prose) {
+        const soloLook = customText ? dedupeLook(soloCard.look, customText) : soloCard.look;
         return proseOf([
           customText,
-          'A single figure, ' + soloCard.look + wearOf(soloCard),
+          'A single figure' + (soloLook ? ', ' + soloLook : '') + wearOf(soloCard),
           ['medium shot', 'alone in the frame', customText ? '' : moodLine].filter(Boolean).join(', '),
           sceneWhere, blankBg ? blankBack : sceneLight,
         ]);
       }
-      subject = (sceneWhere ? sceneWhere + ', ' : '') + 'one person only, ' + compactLook(soloCard.look) + wearOf(soloCard);
+      subject = (sceneWhere ? sceneWhere + ', ' : '') + 'one person only, ' + compactLook(customText ? dedupeLook(soloCard.look, customText) : soloCard.look) + wearOf(soloCard);
       expression = customText ? '' : moodLine;
       attire = '';
     } else if (party === 'three' && trio.length === 3) {
