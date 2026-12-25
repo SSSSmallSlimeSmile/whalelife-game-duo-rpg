@@ -30,6 +30,16 @@ let ensured = false;
 export function ensureSettings() {
   if (ensured) return SETTINGS_DIR;
   ensured = true;
+  try {
+    migrate();
+  } catch (error) {
+    // 搬不动也不能让插件起不来：读的代码各自有兜底（读不到就用默认）。
+    console.warn('[duo-rpg] 设置迁移没做成：' + (error?.message ?? error));
+  }
+  return SETTINGS_DIR;
+}
+
+function migrate() {
   mkdirSync(SETTINGS_DIR, { recursive: true });
   for (const name of MOVED) {
     const live = join(SETTINGS_DIR, name);
@@ -52,7 +62,6 @@ export function ensureSettings() {
     if (!existsSync(live)) copyFileSync(legacy, live);
     rmSync(legacy, { force: true });
   }
-  return SETTINGS_DIR;
 }
 
 // data/settings/<name> 的绝对路径（文件不一定已经存在，缺了就是代码里的默认值）。
