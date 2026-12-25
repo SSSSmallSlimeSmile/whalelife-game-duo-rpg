@@ -18,7 +18,7 @@ import { voiceProviders, voiceSay } from './src/voice.mjs';
 import {
   ART_LIGHTING, ART_STYLES, DEFAULT_LIGHTING, DEFAULT_STYLE, DEFAULT_VISUALS,
   backgroundPrompt, buildVisualPrompt, drawImage, faceMood, geminiProviders, IP_WORKFLOW, resolvedLight,
-  FRAMES, isPortraitSubject, namedPlayers, PARTIES, playerCard, readVisuals, roleOf, SHOTS, workflowFile, writeVisuals,
+  FRAMES, isPortraitSubject, namedPlayers, negativeFor, PARTIES, playerCard, readVisuals, roleOf, SHOTS, workflowFile, writeVisuals,
 } from './src/visuals.mjs';
 import {
   BEHAVIOR_LEVELS,
@@ -1659,7 +1659,9 @@ export async function apply(ctx: any) {
     const bytes = background ? await drawBackground(payload.room, art, worldArt) : await drawImage({
       dir, art, signal, client: m.slice(0, 8), kind, who, players: namedPlayers(visuals, seats),
       seedShift: Number.isInteger(payload.seedShift) ? payload.seedShift : 0,
-      negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : ''),
+      negativeExtra: (ART_STYLES[art.style]?.negative ?? '')
+        + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : '')
+        + (negativeFor(visuals, { kind, who, cast: shot.cast ?? [], seats }) ? ', ' + negativeFor(visuals, { kind, who, cast: shot.cast ?? [], seats }) : ''),
       ...SHOTS[kind as keyof typeof SHOTS],
     ...(kind === 'portrait' ? { height: FRAMES[frame as keyof typeof FRAMES].height } : {}),
       prompt: tablePrompt(params, worldArt, wear),
@@ -1906,6 +1908,13 @@ export async function apply(ctx: any) {
     return players;
   }
 
+  // 试画时若只想要「纯靠 look 文字」的样子，就把固定种子拿掉：让 drawImage 走随机种子。
+  function seedlessPlayers(players: any) {
+    const out: any = {};
+    for (const [key, card] of Object.entries(players)) out[key] = card && typeof card === 'object' ? { ...card, seed: undefined } : card;
+    return out;
+  }
+
   // 生图调试页：不挂在任何一局上，拿当前设置直接试画一张，参数改完立刻能看。
   // 页面自己读 settings/art 与 settings/visuals，这里只管出图和取图。
   let tryJob: any = null;
@@ -1953,10 +1962,13 @@ export async function apply(ctx: any) {
           }, worldArt);
         }
         const bytes = await drawImage({
-          dir, art, signal, client: 'try', kind, who: whoTry, players: tryPlayers(visuals, trySeat),
+          dir, art, signal, client: 'try', kind, who: whoTry,
+          players: payload.randomSeed === true ? seedlessPlayers(tryPlayers(visuals, trySeat)) : tryPlayers(visuals, trySeat),
           width: SHOTS[kind as keyof typeof SHOTS].width,
           height: kind === 'portrait' ? FRAMES[frame as keyof typeof FRAMES].height : SHOTS[kind as keyof typeof SHOTS].height,
-          prompt, negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : ''),
+          prompt, negativeExtra: (ART_STYLES[art.style]?.negative ?? '')
+            + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : '')
+            + (negativeFor(visuals, { kind, who: whoTry, cast: castTry, seats: trySeat }) ? ', ' + negativeFor(visuals, { kind, who: whoTry, cast: castTry, seats: trySeat }) : ''),
         });
         await saveImage(new URL('tmp/try-' + id + '.png', dir), bytes);
         job.state = 'done';

@@ -663,7 +663,7 @@ button.ghost.on { background: var(--gold); border-color: var(--gold); color: #ff
       mHint.className = 'hint';
       mHint.textContent = '现代装可以手填；识别形象图时模型也会顺手填进这一档，形象预设里单独一行「现代装：…」也会读到这里。空着就是没有现代装这一档。';
       box.appendChild(mHint);
-      box.appendChild(row('种子', numberOf(card.seed, 'seed', name)));
+      box.appendChild(row('种子（留空＝随机）', numberOf(card.seed, 'seed', name)));
       host.appendChild(box);
     });
     fillLookModels();

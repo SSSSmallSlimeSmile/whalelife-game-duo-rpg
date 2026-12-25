@@ -21,13 +21,12 @@ export const DEFAULT_VISUALS = {
       "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
       "attire": "auto",
       "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
-      "seed": 111111
     },
     "whale": {
-      "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, red inner hair layer showing as red locks at both sides of her face beneath the black hair, piercing red eyes, calm expression, tall and slender build, slender fingers",
+      "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, a single thin crimson streak in the left fringe, red inner hair layer beneath the black hair showing at both sides of her face, piercing red eyes, calm expression, tall and slender build, slender fingers",
       "attire": "auto",
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
-      "seed": 222222
+      "negative": "earrings, stud earrings, hoop earrings, ear piercing",
     }
   },
   "npcs": {
@@ -78,6 +77,20 @@ export function playerCard(cards, who, seats = {}) {
   return byRole ?? cards?.players?.[String(who ?? '').trim()] ?? null;
 }
 
+/** 这几张角色卡上写的专属负向词（如「耳钉」），出图时叠到通用负向词后面。 */
+export function negativeFor(cards, { kind = 'portrait', who = '', cast = [], seats = {} } = {}) {
+  const names = kind === 'group'
+    ? (Array.isArray(cast) && cast.length ? cast : String(who ?? '').split('+'))
+    : kind === 'portrait' ? [who] : [];
+  const out = [];
+  for (const name of names) {
+    const card = playerCard(cards, String(name ?? '').trim(), seats);
+    const neg = typeof card?.negative === 'string' ? card.negative.trim() : '';
+    if (neg) out.push(neg);
+  }
+  return [...new Set(out)].join(', ');
+}
+
 /** 把角色槽的卡摊回「名字 → 卡」，给只认名字的旧代码用。 */
 export function namedPlayers(cards, seats = {}) {
   const out = {};
@@ -119,6 +132,8 @@ export function normalizeVisuals(raw) {
     if (['auto', 'period', 'modern'].includes(value.attire)) card.attire = value.attire;
     if (validAttireText(value.attirePeriod)) card.attirePeriod = value.attirePeriod.trim();
     if (validAttireText(value.attireModern)) card.attireModern = value.attireModern.trim();
+    // 角色专属的负向词（比如「不要耳钉」），出图时叠在通用负向词后面。
+    if (typeof value.negative === 'string' && value.negative.trim()) card.negative = value.negative.trim().slice(0, 300);
     // 形象预设：玩家自己上传/粘贴的原文（任意语言），不被识别覆盖，编辑形象时当准绳。
     if (typeof value.lookPreset === 'string' && value.lookPreset.trim()) card.lookPreset = value.lookPreset.trim().slice(0, 2000);
     // 留空的固定种子不写入文件，每次出图重新抽取。
