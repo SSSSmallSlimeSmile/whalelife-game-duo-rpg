@@ -1658,7 +1658,7 @@ export async function apply(ctx: any) {
     const bytes = background ? await drawBackground(payload.room, art, worldArt) : await drawImage({
       dir, art, signal, client: m.slice(0, 8), kind, who, players: namedPlayers(visuals, seats),
       seedShift: Number.isInteger(payload.seedShift) ? payload.seedShift : 0,
-      negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', room interior, furniture, fireplace, wooden walls, background scenery' : ''),
+      negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : ''),
       ...SHOTS[kind as keyof typeof SHOTS],
     ...(kind === 'portrait' ? { height: FRAMES[frame as keyof typeof FRAMES].height } : {}),
       prompt: tablePrompt(params, worldArt, wear),
@@ -1955,7 +1955,7 @@ export async function apply(ctx: any) {
           dir, art, signal, client: 'try', kind, who: whoTry, players: tryPlayers(visuals, trySeat),
           width: SHOTS[kind as keyof typeof SHOTS].width,
           height: kind === 'portrait' ? FRAMES[frame as keyof typeof FRAMES].height : SHOTS[kind as keyof typeof SHOTS].height,
-          prompt, negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', room interior, furniture, fireplace, wooden walls, background scenery' : ''),
+          prompt, negativeExtra: (ART_STYLES[art.style]?.negative ?? '') + (payload.blankBg === true ? ', worst quality, low quality, lowres, bad anatomy, bad hands, blurry, jpeg artifacts' : ''),
         });
         await saveImage(new URL('tmp/try-' + id + '.png', dir), bytes);
         job.state = 'done';
