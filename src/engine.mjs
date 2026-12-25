@@ -950,7 +950,8 @@ export const GM_HELP =
   'NPC 玛塔 门口有人吗 ／ 场面 天边起了雷 ／ 造房间 back_alley 后巷 窄巷，尽头的门被钉死了 ／ ' +
   '连通 酒馆 北 集市广场 ／ 门 酒馆 西 一扇小木门 ／ 开门 酒馆 西 酒窖 ／ 遭遇 gray_wolf 2 ／ 结束战斗 ／ ' +
   '事件 ／ 事件 blackout ／ 衣服 <名字> 换成 一件灰斗篷 ／ 衣服 <名字> 还原 ／ ' +
-  '叛变 <名字> ／ 叛变 无 ／ 拒绝 <名字> ／ 锚点 <名字> 撕开 ／ 转赠 锚点 <名字>';
+  '叛变 <名字> ／ 叛变 无 ／ 拒绝 <名字> ／ 锚点 <名字> 撕开 ／ 转赠 锚点 <名字> ／ ' +
+  '任务 ／ 任务 完成 <任务 id> ／ 任务 没成 <任务 id> ／ 任务 推翻 <任务 id> ／ 任务 重开 <任务 id>';
 
 // 玩家直接问裁判一句：不走动作、不推回合，只要一段回答。
 export function askRulesNow(settings = gmSettings()) {
@@ -1307,6 +1308,34 @@ function applyGmNote(state, body) {
       takeFromInventory(from, item);
       target.inventory.push(item);
       return ok(from.name + ' 把「' + item + '」递给了 ' + target.name);
+    }
+    case '任务': case 'quest': {
+      const line = text.slice(verb.length).replace(/^[\s，,]+/, '').trim();
+      const table = {
+        完成: 'done', 成了: 'done', done: 'done',
+        没成: 'failed', 失败: 'failed', failed: 'failed',
+        推翻: 'overturned', overturned: 'overturned',
+        重开: 'open', 进行中: 'open', open: 'open',
+      };
+      const label = { done: '完成', failed: '没成', overturned: '推翻', open: '进行中' };
+      state.quests = questList(state, scenarioFor(state));
+      const q0 = state.quests;
+      if (!line) {
+        if (!q0.length) return ok('这一局没有任务。');
+        return ok('本局任务：' + q0.map(q => q.id + '「' + q.title + '」' + (label[q.state] ?? q.state)).join('、'));
+      }
+      const [word, ...idParts] = line.split(/[\s，,]+/).filter(Boolean);
+      const next = table[word];
+      const id = idParts.join(' ').trim();
+      if (!next || !id) throw Error('写法：任务 完成 <任务 id>（也能写 没成／推翻／重开）');
+      const q = q0.find(x => x.id === id) ?? q0.find(x => String(x.id).toLowerCase() === id.toLowerCase()) ?? q0.find(x => x.title && (x.title.includes(id) || id.includes(x.title)));
+      if (!q) throw Error('没有这个任务：' + id + '；本局任务 id 是 ' + q0.map(x => x.id).join('、'));
+      if (q.state === next) return ok('任务「' + q.title + '」已经是' + label[next] + '了。');
+      const before = label[q.state] ?? q.state;
+      q.state = next;
+      q.note = next === 'open' ? '' : next === 'overturned' ? '原有证据已被推翻，原因待核实。' : 'GM 手记判定';
+      delete q.candidates; delete q.pending; delete q.seenRound;
+      return ok('任务「' + q.title + '」' + before + ' → ' + label[next]);
     }
     default:
       throw Error('认不出「' + verb + '」这条手记。发「帮助」看能写哪些。');
