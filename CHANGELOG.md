@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.2.17 — 2026-12-29
+
+### 修正
+
+- **0.2.16 的升级拦截（作者复现的回归）**：0.2.15 里换过剧本 / 世界的玩家升到 0.2.16 会在商店被拦（「新版删除了本机已修改的字段，无法安全合并配置：game-settings.json」）。根因是 0.2.16 的发行默认里没有 `world` / `worldPicks` 两个键，宿主合并前就停手了。现改：
+  - 发行默认 `game-settings.json` 补回 `world: "village"` 与 `worldPicks: {}`（`defaults/` 与根目录两份一致）。
+  - `configuredWorldId` 容错：`world` 为空串 / 非字符串时回落默认世界（`??` 挡不住 `""`）。
+- **形象卡同样的问题**：0.2.15 发行默认里有 `lookPreset` / `attireModern` / `portraitNotes`，0.2.16 的默认里没有，改过形象卡的玩家升级也会被拦。现默认里保留这三个键的空结构；`normalizeVisuals` 读时始终带出 `portraitNotes`（可能是空对象）；`writeVisuals` 改为只覆盖传进来的字段（空串也算传了），`negative` / `portraits` / `portraitNotes` / `seed` 不被形象卡保存洗掉。
+- `visuals.json` 仍不在 `mutableJson` 登记里（只有 `game-settings.json`、`gm-settings.json` 在），已请作者确认是否登记。
+
 ## 0.2.16 — 2026-12-26
 
 ### 新增

@@ -40,7 +40,9 @@ export function readGameConfig() {
 }
 
 export function configuredWorldId(raw = readGameConfig()) {
-  return raw.world ?? defaultWorldId();
+  // 空串 / 非字符串（老配置、手改坏了）都回落到默认世界：?? 挡不住 ""。
+  const w = typeof raw?.world === 'string' ? raw.world.trim() : '';
+  return w || defaultWorldId();
 }
 
 export function readGameSettings(preserveStart = false, raw = readGameConfig(), pack = loadWorld(configuredWorldId(raw))) {

@@ -1,5 +1,7 @@
 {
   "scenario": "",
+  "world": "village",
+  "worldPicks": {},
   "vectorRecall": true,
   "tableHint": true,
   "carryLegacy": false,

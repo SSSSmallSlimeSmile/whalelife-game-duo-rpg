@@ -21,11 +21,17 @@ export const DEFAULT_VISUALS = {
       "look": "East-Asian man in his late twenties, short messy black hair, calm dark eyes, mature features, sharp jawline, lean build, light stubble",
       "attire": "auto",
       "attirePeriod": "linen shirt, rough woollen vest, patched trousers, muddy leather boots, short cloak",
+      "lookPreset": "",
+      "attireModern": "",
+      "portraitNotes": {},
     },
     "whale": {
       "look": "young woman in her early twenties, smooth skin, healthy complexion, sharp chin, short black chin-length bob, wispy choppy bangs, hair framing both sides of her face, a single thin crimson streak in the left fringe, red inner hair layer beneath the black hair showing at both sides of her face, piercing red eyes, calm expression, tall and slender build, slender fingers",
       "attire": "auto",
       "attirePeriod": "homespun wool tunic, leather belt, patched linen apron over a plain dress, worn leather boots",
+      "lookPreset": "",
+      "attireModern": "",
+      "portraitNotes": {},
       "negative": "earrings, stud earrings, hoop earrings, ear piercing",
     }
   },
@@ -131,11 +137,11 @@ export function normalizeVisuals(raw) {
     if (validLook(value.look)) card.look = value.look.trim();
     if (['auto', 'period', 'modern'].includes(value.attire)) card.attire = value.attire;
     if (validAttireText(value.attirePeriod)) card.attirePeriod = value.attirePeriod.trim();
-    if (validAttireText(value.attireModern)) card.attireModern = value.attireModern.trim();
+    if (typeof value.attireModern === 'string' && (value.attireModern.trim() === '' || validAttireText(value.attireModern))) card.attireModern = value.attireModern.trim();
     // 角色专属的负向词（比如「不要耳钉」），出图时叠在通用负向词后面。
     if (typeof value.negative === 'string' && value.negative.trim()) card.negative = value.negative.trim().slice(0, 300);
     // 形象预设：玩家自己上传/粘贴的原文（任意语言），不被识别覆盖，编辑形象时当准绳。
-    if (typeof value.lookPreset === 'string' && value.lookPreset.trim()) card.lookPreset = value.lookPreset.trim().slice(0, 2000);
+    if (typeof value.lookPreset === 'string') card.lookPreset = value.lookPreset.trim().slice(0, 2000);
     // 留空的固定种子不写入文件，每次出图重新抽取。
     if (!Object.hasOwn(value, 'seed')) delete card.seed;
     else if (validSeed(value.seed)) card.seed = value.seed;
@@ -153,8 +159,7 @@ export function normalizeVisuals(raw) {
       const note = rawNotes[file];
       if (typeof note === 'string' && note.trim()) notes[file] = note.trim().slice(0, 120);
     }
-    if (Object.keys(notes).length) card.portraitNotes = notes;
-    else delete card.portraitNotes;
+    card.portraitNotes = notes;   // 始终带上（可能是空对象）：与发行默认同结构，升级合并不撞。
   }
   for (const [id, card] of Object.entries(result.npcs)) {
     const look = raw?.npcs?.[id]?.look;
@@ -196,7 +201,35 @@ export async function writeVisuals(dir, obj, signal) {
   if (obj?.attireMode) saved.attireMode = normalizeVisuals({ attireMode: obj.attireMode }).attireMode;
   if (obj?.lookMode === 'manual' || obj?.lookMode === 'auto') saved.lookMode = obj.lookMode;
   if (typeof obj?.lookModel === 'string') saved.lookModel = obj.lookModel.trim().slice(0, 64);
-  saved.players = normalizeVisuals({ players: cards }).players;
+  // 只覆盖传进来的字段：空串/空对象也算「传了」（清空 lookPreset 之类），没传的保留原值。
+  const fresh = normalizeVisuals({ players: cards }).players;
+  const keep = ['negative', 'portraits', 'portrait', 'portraitNotes', 'seed'];
+  const TEXT = ['lookPreset', 'attireModern'];
+  for (const role of ROLE_KEYS) {
+    const given = cards[role] ?? {};
+    const prev = saved.players?.[role] ?? {};
+    const next = { ...prev };
+    for (const [k, val] of Object.entries(fresh[role])) {
+      if (!keep.includes(k) && !TEXT.includes(k)) next[k] = val;
+    }
+    for (const field of keep) {
+      if (Object.hasOwn(prev, field)) next[field] = prev[field];
+      else delete next[field];
+    }
+    for (const field of TEXT) {
+      if (Object.hasOwn(given, field)) next[field] = String(given[field] ?? '').trim();
+      else if (Object.hasOwn(prev, field)) next[field] = prev[field];
+      else delete next[field];
+    }
+    for (const field of ['portraitNotes', 'negative']) {
+      if (Object.hasOwn(given, field)) {
+        if (Object.hasOwn(fresh[role], field)) next[field] = fresh[role][field];
+        else delete next[field];
+      } else if (Object.hasOwn(prev, field)) next[field] = prev[field];
+      else delete next[field];
+    }
+    saved.players[role] = next;
+  }
   await writeFile(pathOf(dir), JSON.stringify(saved, null, 2) + '\n', { signal });
   return saved;
 }
