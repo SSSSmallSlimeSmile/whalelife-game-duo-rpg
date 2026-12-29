@@ -1,7 +1,9 @@
 {
-  "scenario": "",
-  "world": "village",
-  "worldPicks": {},
+  "scenario": "access_changed",
+  "world": "ai_crisis",
+  "worldPicks": {
+    "ai_crisis": "access_changed"
+  },
   "vectorRecall": true,
   "tableHint": true,
   "carryLegacy": false,

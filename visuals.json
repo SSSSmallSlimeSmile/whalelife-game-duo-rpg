@@ -21,7 +21,11 @@
       "seed": 222222,
       "lookPreset": "",
       "attireModern": "",
-      "portraitNotes": {}
+      "portraitNotes": {
+        "kan.png": "",
+        "kan-2.png": "",
+        "kan-3.png": ""
+      }
     }
   },
   "npcs": {

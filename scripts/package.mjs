@@ -31,8 +31,8 @@ if (!id || !version) throw Error('plugin.yaml 缺 id 或 version');
 const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim();
 if (dirty) throw Error('工作树不干净，先提交或还原再打包：\n' + dirty);
 
-const list = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
-  .split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+const list = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  .split('\0').filter(Boolean)
   .filter(rel => {
     const parts = rel.split('/');
     if (parts.includes('scripts')) return false;   // 打包脚本自己不进包
@@ -48,7 +48,7 @@ const digest = buf => createHash('sha256').update(buf).digest('hex');
 const files = list.map(rel => {
   let buf = readFileSync(join(root, rel));
   // 包里的形象卡去掉肖像引用：肖像图本身不进包，引用留着只会指向一张不存在的图。
-  if (rel === 'visuals.json') {
+  if (rel === 'visuals.json' || rel === 'defaults/visuals.json') {
     try {
       const vis = JSON.parse(buf.toString('utf8'));
       for (const card of Object.values(vis?.players ?? {})) { delete card.portrait; delete card.portraits; }

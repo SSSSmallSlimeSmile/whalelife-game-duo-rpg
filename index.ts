@@ -599,12 +599,11 @@ export async function apply(ctx: any) {
     const notes: Record<string, string> = structuredClone(players[role]?.portraitNotes ?? {});
 
     const apply = async () => {
-      if (list.length) { players[role].portraits = list.slice(); players[role].portrait = list[0]; }
-      else { delete players[role].portraits; delete players[role].portrait; }
+      players[role].portraits = list.slice();
       const kept: Record<string, string> = {};
       for (const file of list) if (notes[file]) kept[file] = notes[file];
-      if (Object.keys(kept).length) players[role].portraitNotes = kept; else delete players[role].portraitNotes;
-      await writeVisuals(dir, { players }, signal);
+      players[role].portraitNotes = kept;
+      await writeVisuals(dir, { players }, signal, role);
     };
     const reply = (extra: any = {}) => ({
       who, portrait: list[0] ?? '', portraits: list.slice(), images: portraitViews(who, list),
@@ -660,9 +659,9 @@ export async function apply(ctx: any) {
     if (Object.hasOwn(payload, 'remove')) {
       const n = Number(payload.remove);
       if (!Number.isInteger(n) || n < 0 || n >= list.length) throw Error('要删的形象图编号不对');
-      await rm(new URL(list[n], portraitsDir), { force: true });
-      list.splice(n, 1);
+      const [removed] = list.splice(n, 1);
       await apply();
+      await rm(new URL(removed, portraitsDir), { force: true });
       const back = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
       if (back.length !== list.length) throw Error('形象卡没删掉那张图，去看看 visuals.json');
       return reply();
@@ -670,9 +669,9 @@ export async function apply(ctx: any) {
 
     const image = String(payload.image ?? '').trim();
     if (!image) {                     // 空串 = 清空这个人所有形象图
-      for (const file of list) await rm(new URL(file, portraitsDir), { force: true });
-      list.length = 0;
+      const removed = list.splice(0);
       await apply();
+      for (const file of removed) await rm(new URL(file, portraitsDir), { force: true });
       return reply();
     }
 
@@ -712,14 +711,15 @@ export async function apply(ctx: any) {
     const back = await readFile(file, { signal });
     if (back.length !== buf.length) throw Error('写进去了但回读长度不对，别信这次保存');
     if (replace) {
-      if (oldName !== name) await rm(new URL(oldName, portraitsDir), { force: true });
+      if (oldName !== name && notes[oldName]) notes[name] = notes[oldName];
       list[slot] = name;
     } else {
       list.push(name);
     }
     await apply();
     const saved = (await readVisuals(dir)).players?.[role]?.portraits ?? [];
-    if (saved.length !== list.length || saved[0] !== list[0]) throw Error('形象卡没记住这张图，去看看 visuals.json');
+    if (saved.length !== list.length || saved.some((file, i) => file !== list[i])) throw Error('形象卡没记住这张图，去看看 visuals.json');
+    if (replace && oldName !== name) await rm(new URL(oldName, portraitsDir), { force: true });
     return reply({ bytes: buf.length });
   }, 12 * 1024 * 1024);
 

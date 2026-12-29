@@ -178,7 +178,7 @@ export async function readVisuals(dir) {
   }
 }
 
-export async function writeVisuals(dir, obj, signal) {
+export async function writeVisuals(dir, obj, signal, portraitRole = '') {
   ensureSettings();
   const cards = obj?.players;
   if (!cards || !ROLE_KEYS.every(role => Object.hasOwn(cards, role))
@@ -201,34 +201,17 @@ export async function writeVisuals(dir, obj, signal) {
   if (obj?.attireMode) saved.attireMode = normalizeVisuals({ attireMode: obj.attireMode }).attireMode;
   if (obj?.lookMode === 'manual' || obj?.lookMode === 'auto') saved.lookMode = obj.lookMode;
   if (typeof obj?.lookModel === 'string') saved.lookModel = obj.lookModel.trim().slice(0, 64);
-  // 只覆盖传进来的字段：空串/空对象也算「传了」（清空 lookPreset 之类），没传的保留原值。
-  const fresh = normalizeVisuals({ players: cards }).players;
-  const keep = ['negative', 'portraits', 'portrait', 'portraitNotes', 'seed'];
-  const TEXT = ['lookPreset', 'attireModern'];
+  // 普通形象卡可能来自旧页面，只允许形象图接口改写文件列表和封面。
   for (const role of ROLE_KEYS) {
-    const given = cards[role] ?? {};
-    const prev = saved.players?.[role] ?? {};
-    const next = { ...prev };
-    for (const [k, val] of Object.entries(fresh[role])) {
-      if (!keep.includes(k) && !TEXT.includes(k)) next[k] = val;
-    }
-    for (const field of keep) {
-      if (Object.hasOwn(prev, field)) next[field] = prev[field];
-      else delete next[field];
-    }
-    for (const field of TEXT) {
-      if (Object.hasOwn(given, field)) next[field] = String(given[field] ?? '').trim();
-      else if (Object.hasOwn(prev, field)) next[field] = prev[field];
-      else delete next[field];
-    }
-    for (const field of ['portraitNotes', 'negative']) {
-      if (Object.hasOwn(given, field)) {
-        if (Object.hasOwn(fresh[role], field)) next[field] = fresh[role][field];
-        else delete next[field];
-      } else if (Object.hasOwn(prev, field)) next[field] = prev[field];
-      else delete next[field];
-    }
-    saved.players[role] = next;
+    const prev = saved.players[role];
+    const given = cards[role];
+    if (portraitRole && portraitRole !== role) continue;
+    const next = portraitRole
+      ? { ...prev, portraits: given.portraits ?? [], portraitNotes: given.portraitNotes ?? {} }
+      : { ...prev, ...given, portraits: prev.portraits, portrait: prev.portrait };
+    // 数组是唯一依据，不能让旧的单图字段把已删除的首图补回来。
+    if (portraitRole) delete next.portrait;
+    saved.players[role] = normalizeVisuals({ players: { [role]: next } }).players[role];
   }
   await writeFile(pathOf(dir), JSON.stringify(saved, null, 2) + '\n', { signal });
   return saved;
