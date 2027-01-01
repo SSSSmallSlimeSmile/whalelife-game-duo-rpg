@@ -1,4 +1,4 @@
-# 双人跑团（duo-rpg）
+# <img src="./kan.png" width="64" height="64" align="middle" alt="勘"> 双人跑团（duo-rpg）
 
 WhaleLife「游戏平台」下的一个子玩法：一桌两位玩家，**一轮各走一步**，两步都交完，第三方模型当裁判，写一段场面。
 
